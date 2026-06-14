@@ -1,0 +1,235 @@
+╔═══════════════════════════════════════════════════════════════════════════╗
+║     FANATEC USB ADAPTER - DEVICE DISCOVERY WORKSHEET                     ║
+║     (Print this document and fill in during enumeration)                 ║
+╚═══════════════════════════════════════════════════════════════════════════╝
+
+Date: ________________     Tester: ________________
+
+═══════════════════════════════════════════════════════════════════════════
+DEVICE 1: USB HANDBRAKE
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 1: BASIC IDENTIFICATION
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Device Connected in Serial Monitor? [ ] YES [ ] NO                      │
+│ LED Blinks on Arduino when device actuated?  [ ] YES [ ] NO             │
+│                                                                         │
+│ Record from Serial Monitor:                                             │
+│   Vendor ID (VID):    0x __ __ __ __                                   │
+│   Product ID (PID):   0x __ __ __ __                                   │
+│   Report Length:      ____ bytes                                       │
+└─────────────────────────────────────────────────────────────────────────┘
+
+STEP 2: BRAKE PRESSURE BYTE DISCOVERY
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Actuate brake slowly from fully released to fully engaged.              │
+│ Record the changing byte position.                                      │
+│                                                                         │
+│ Test 1: FULLY RELEASED (counter-clockwise)                            │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ Test 2: 25% PRESSURE                                                   │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ Test 3: 50% PRESSURE                                                   │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ Test 4: 75% PRESSURE                                                   │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ Test 5: FULLY ENGAGED (clockwise, maximum pressure)                   │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ ANALYSIS:                                                              │
+│   Which byte position changed? ____                                    │
+│   Minimum value observed: 0x ____ (decimal: ____)                    │
+│   Maximum value observed: 0x ____ (decimal: ____)                    │
+│   Is data 8-bit or 16-bit?  [ ] 8-bit  [ ] 16-bit                   │
+│   If 16-bit, byte order:  [ ] Little-Endian  [ ] Big-Endian         │
+└─────────────────────────────────────────────────────────────────────────┘
+
+STEP 3: OTHER BYTES VERIFICATION
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Bytes that remained constant (ignore these):                            │
+│ Byte 0: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 1: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 2: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 3: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 4: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 5: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 6: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 7: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+└─────────────────────────────────────────────────────────────────────────┘
+
+STEP 4: FINAL HANDBRAKE SPECIFICATION
+┌─────────────────────────────────────────────────────────────────────────┐
+│ USB HANDBRAKE SUMMARY:                                                  │
+│                                                                         │
+│ VID: 0x __ __ __ __      PID: 0x __ __ __ __                          │
+│                                                                         │
+│ Brake Pressure Byte Position: ____                                    │
+│ Brake Pressure Range:                                                 │
+│   Min (Released): ____  (0x ____)                                    │
+│   Max (Engaged):  ____  (0x ____)                                    │
+│                                                                         │
+│ Mapping Formula (for Fanatec 0.4-5.0V):                              │
+│   fanatecValue = 20 + (usbValue - minValue) / (maxValue - minValue) × 235
+│                                                                         │
+│ Notes:                                                                  │
+│ ________________________________________________________________      │
+│ ________________________________________________________________      │
+└─────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════
+DEVICE 2: USB SHIFTER (SEQUENTIAL)
+═══════════════════════════════════════════════════════════════════════════
+
+STEP 1: BASIC IDENTIFICATION
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Device Connected in Serial Monitor? [ ] YES [ ] NO                      │
+│ LED Blinks on Arduino when buttons pressed?  [ ] YES [ ] NO            │
+│                                                                         │
+│ Record from Serial Monitor:                                             │
+│   Vendor ID (VID):    0x __ __ __ __                                   │
+│   Product ID (PID):   0x __ __ __ __                                   │
+│   Report Length:      ____ bytes                                       │
+└─────────────────────────────────────────────────────────────────────────┘
+
+STEP 2: SHIFT UP BUTTON DISCOVERY
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Press and hold SHIFT UP button.                                         │
+│ Record the byte that changes.                                           │
+│                                                                         │
+│ NO BUTTON PRESSED:                                                      │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ SHIFT UP PRESSED:                                                       │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ ANALYSIS:                                                              │
+│   Which byte changed? ____                                            │
+│   Value when released:  0x ____ (decimal: ____)                      │
+│   Value when pressed:   0x ____ (decimal: ____)                      │
+│   Bit position (0-7):   ____                                          │
+│                                                                         │
+│ Test: if (data[__] & 0x__) { /* Shift Up detected */ }               │
+└─────────────────────────────────────────────────────────────────────────┘
+
+STEP 3: SHIFT DOWN BUTTON DISCOVERY
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Press and hold SHIFT DOWN button.                                       │
+│ Record the byte that changes.                                           │
+│                                                                         │
+│ SHIFT DOWN PRESSED:                                                     │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ ANALYSIS:                                                              │
+│   Which byte changed? ____                                            │
+│   Value when released:  0x ____ (decimal: ____)                      │
+│   Value when pressed:   0x ____ (decimal: ____)                      │
+│   Bit position (0-7):   ____                                          │
+│                                                                         │
+│ Test: if (data[__] & 0x__) { /* Shift Down detected */ }             │
+└─────────────────────────────────────────────────────────────────────────┘
+
+STEP 4: SIMULTANEOUS BUTTON TEST
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Try pressing SHIFT UP and SHIFT DOWN simultaneously.                   │
+│                                                                         │
+│ BOTH BUTTONS PRESSED:                                                   │
+│   Copy entire HEX report: __ __ __ __ __ __ __ __                     │
+│   Copy entire DEC report: __ __ __ __ __ __ __ __                     │
+│                                                                         │
+│ Can both buttons be pressed at same time? [ ] YES [ ] NO               │
+│ If YES, are they in same byte or different bytes?                      │
+│   [ ] Same byte (both bits set)                                        │
+│   [ ] Different bytes                                                  │
+└─────────────────────────────────────────────────────────────────────────┘
+
+STEP 5: OTHER BYTES VERIFICATION
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Bytes that remained constant (ignore these):                            │
+│ Byte 0: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 1: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 2: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 3: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 4: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 5: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 6: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+│ Byte 7: 0x __ (unchanged? [ ] YES [ ] NO)                             │
+└─────────────────────────────────────────────────────────────────────────┘
+
+STEP 6: FINAL SHIFTER SPECIFICATION
+┌─────────────────────────────────────────────────────────────────────────┐
+│ USB SHIFTER SUMMARY:                                                    │
+│                                                                         │
+│ VID: 0x __ __ __ __      PID: 0x __ __ __ __                          │
+│                                                                         │
+│ SHIFT UP:                                                              │
+│   Byte Position: ____                                                 │
+│   Bit Mask: 0x ____                                                   │
+│   C++ Check: if (data[__] & 0x__) { shiftUp(); }                     │
+│                                                                         │
+│ SHIFT DOWN:                                                            │
+│   Byte Position: ____                                                 │
+│   Bit Mask: 0x ____                                                   │
+│   C++ Check: if (data[__] & 0x__) { shiftDown(); }                   │
+│                                                                         │
+│ Notes:                                                                  │
+│ ________________________________________________________________      │
+│ ________________________________________________________________      │
+└─────────────────────────────────────────────────────────────────────────┘
+
+
+═══════════════════════════════════════════════════════════════════════════
+FINAL CHECKLIST
+═══════════════════════════════════════════════════════════════════════════
+
+HANDBRAKE:
+  [ ] VID/PID documented
+  [ ] Report length confirmed
+  [ ] Brake pressure byte position identified
+  [ ] Min/Max values recorded
+  [ ] Tested across full range (0%, 25%, 50%, 75%, 100%)
+  [ ] Mapping formula verified
+
+SHIFTER:
+  [ ] VID/PID documented
+  [ ] Report length confirmed
+  [ ] Shift UP byte and bit position identified
+  [ ] Shift DOWN byte and bit position identified
+  [ ] Simultaneous press behavior tested
+  [ ] C++ bit-check code written
+
+GENERAL:
+  [ ] USB enumeration sketch working (no errors)
+  [ ] Serial monitor functional at 115200 baud
+  [ ] Both devices tested independently
+  [ ] No missing data or corruption observed
+  [ ] All findings documented in this worksheet
+
+═══════════════════════════════════════════════════════════════════════════
+PREPARED FOR MAIN FIRMWARE DEVELOPMENT
+═══════════════════════════════════════════════════════════════════════════
+
+You are now ready to develop the main firmware sketch using:
+  1. Device VID/PID values (for device identification)
+  2. Brake byte position & range (for analog mapping)
+  3. Shifter byte & bit positions (for button detection)
+  4. These values will be hardcoded into the HID parser
+
+Proceed to: Phase 2 - HID Device Parsing & Fanatec Protocol Implementation
+
+═══════════════════════════════════════════════════════════════════════════
+Date Completed: ________________
+Signed By: ____________________
+═══════════════════════════════════════════════════════════════════════════
