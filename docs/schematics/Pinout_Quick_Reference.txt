@@ -1,0 +1,365 @@
+================================================================================
+FANATEC USB ADAPTER - PINOUT QUICK REFERENCE CARD
+================================================================================
+
+╔════════════════════════════════════════════════════════════════════════════╗
+║                     RJ12 CONNECTOR PIN VIEWS (6P6C)                        ║
+║                     (Looking at the cable end)                             ║
+╚════════════════════════════════════════════════════════════════════════════╝
+
+SHIFTER PORT (Shifter 1 & Shifter 2 - Same Pinout)
+───────────────────────────────────────────────────
+
+     Cable End View:
+     ┌─[1]─[2]─[3]─[4]─[5]─[6]─┐
+     └──────────────────────────┘
+       │   │   │   │   │   │
+       ↓   ↓   ↓   ↓   ↓   ↓
+      GND  NC  SEL DWN UP +5V
+
+Pin Functions:
+   Pin 1: GND ...................... Ground (common reference)
+   Pin 2: NC ....................... Not connected (leave empty)
+   Pin 3: SEL (Selector) ........... HIGH=Sequential, LOW=H-Pattern
+   Pin 4: DWN (Shift Down) ......... Short to GND = Shift Down
+   Pin 5: UP (Shift Up) ............ Short to GND = Shift Up
+   Pin 6: +5V ...................... Power supply (optional)
+
+
+HANDBRAKE PORT (Dedicated - DD1, DD2, CSL DD, CSL Elite, Clubsport USB Adapter)
+──────────────────────────────────────────────────────────────────────────────
+
+     Cable End View:
+     ┌─[1]─[2]─[3]─[4]─[5]─[6]─┐
+     └──────────────────────────┘
+       │   │   │   │   │   │
+       ↓   ↓   ↓   ↓   ↓   ↓
+      GND GND  NC  NC  AOUT +5V
+
+Pin Functions:
+   Pin 1: GND ...................... Ground (common reference)
+   Pin 2: GND ...................... Ground (additional, Clubsport USB adapter)
+   Pin 3: NC ....................... Not connected (leave empty)
+   Pin 4: NC ....................... Not connected (leave empty)
+   Pin 5: AOUT (Analog Output) ..... 0V-5V analog signal
+   Pin 6: +5V ...................... Power supply
+
+
+================================================================================
+                    ARDUINO NANO PIN ASSIGNMENT
+================================================================================
+
+PHYSICAL NANO PINOUT:
+    
+     USB Mini    ┌─────────┬─────────┐
+        ↓        │ NANO    │ NANO    │
+    [Micro B]    │         │         │
+                 │  +5V ┌──┤VCC   GND├──┬─ GND
+        ↓        │  GND ├──┤GND   RAW├──┬─ RAW(Unreg)
+    ┌────────┐   │      │  │RST   TX ├──┐
+    │ ICSP   │   │ USB  │  │RX    RX ├──┐
+    │ MOSI   │   │ Host │  │A0    A1 ├──┬─ Shifter SEL
+    │ MISO   │   │Shield│  │A2    A3 ├──┬─ Shifter UP
+    │ SCK    │   │      │  │A4    A5 ├──┬─ Shifter DOWN
+    │ RST    │   │      │  │A6    A7 ├──┐
+    │ +5V    │   │      │  │D0    D1 ├──┐
+    │ GND    │   │      │  │D2    D3 ├──┐
+    └────────┘   │      │  │D4    D5 ├──┐
+                 │      │  │D6    D7 ├──┐
+                 │      │  │D8    D9 ├──┬─ USB Shield INT
+                 │      │  │D10   D11├──┬─ USB Shield MOSI
+                 │      │  │D12   D13├──┬─ USB Shield SCK
+                 │      │  └────────┘  │
+                 │      │  USB Shield  │
+                 │      │  D10: SS     │
+                 │      │  D9: INT     │
+                 │      │  ICSP: SPI   │
+                 └──────┴──────────────┘
+
+
+SPECIFIC PIN USAGE:
+
+┌─────────────────────────────────────────────────────────────────────────┐
+│ USB HOST SHIELD (SPI Interface - FIXED, not changeable)                 │
+├─────────────────────────────────────────────────────────────────────────┤
+│ D10 (Port B, Bit 2) ............... SS   (Slave Select)                │
+│ D11 (Port B, Bit 3) ............... MOSI (Master Out, Slave In)        │
+│ D12 (Port B, Bit 4) ............... MISO (Master In, Slave Out)        │
+│ D13 (Port B, Bit 5) ............... SCK  (Serial Clock)                │
+│ D9  (Port B, Bit 1) ............... INT  (Interrupt)                   │
+└─────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────┐
+│ FANATEC SHIFTER OUTPUT (Digital GPIO)                                   │
+├─────────────────────────────────────────────────────────────────────────┤
+│ A1 (ADC1 / Port C, Bit 1) ......... Pin 3 (Shifter Selector)           │
+│ A3 (ADC3 / Port C, Bit 3) ......... Pin 5 (Shift Up)                   │
+│ A5 (ADC5 / Port C, Bit 5) ......... Pin 4 (Shift Down)                 │
+│ GND ............................ Pin 1 (Common Ground)                 │
+│ +5V (regulated from Nano) ........ Pin 6 (Power, optional)             │
+└─────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────┐
+│ FANATEC HANDBRAKE OUTPUT (Analog Signal)                                │
+├─────────────────────────────────────────────────────────────────────────┤
+│ A0 (ADC0 / Port C, Bit 0) ......... Pin 5 (Brake Analog Signal)        │
+│ GND ............................ Pin 1 & 2 (Common Ground)             │
+│ +5V (regulated from Nano) ........ Pin 6 (Power)                       │
+└─────────────────────────────────────────────────────────────────────────┘
+
+┌─────────────────────────────────────────────────────────────────────────┐
+│ OPTIONAL COMMUNICATION                                                   │
+├─────────────────────────────────────────────────────────────────────────┤
+│ D0 (RX) / D1 (TX) ................. Serial (115200 baud for debug)     │
+└─────────────────────────────────────────────────────────────────────────┘
+
+
+================================================================================
+                        WIRING CONNECTIONS
+================================================================================
+
+SHIFTER WIRING:
+═══════════════
+
+Arduino              RJ12 (Shifter Port)        Description
+──────────────────────────────────────────────────────────
+A1 ─[1kΩ]─────────→ Pin 3                      Shifter Selector (HIGH=Sequential)
+A3 ─[1kΩ]─────────→ Pin 5                      Shift Up (LOW = active)
+A5 ─[1kΩ]─────────→ Pin 4                      Shift Down (LOW = active)
+GND ───────────────→ Pin 1                      Common Ground
++5V ───────────────→ Pin 6                      Power (optional but recommended)
+(leave Pin 2 empty)
+
+
+HANDBRAKE WIRING:
+═════════════════
+
+Arduino              RJ12 (Handbrake Port)      Description
+──────────────────────────────────────────────────────────
+A0 ─[1kΩ]───┬─────→ Pin 5                      Brake Analog Signal
+             ├─[10nF]─→ GND                     Input filtering
+GND ────────────────→ Pin 1 & Pin 2             Common Ground
++5V ────────────────→ Pin 6                     Power
+
+
+POWER WIRING:
+═════════════
+
+Option A: USB Power (Recommended Start)
+────────────────────────────────────────
+[USB 5V Adapter] ──→ Arduino Micro USB
+                      ├→ Powers Nano
+                      └→ Powers USB Host Shield
+                         ├→ Handbrake RJ12 Pin 6 (optional)
+                         └→ Shifter RJ12 Pin 6 (optional)
+
+Option B: Fanatec Base Power (Long-term)
+─────────────────────────────────────────
+[Fanatec Base 5V] ──→ Arduino +5V (via appropriate regulator/diode)
+(from one of the RJ12 ports)
+
+
+================================================================================
+                          SIGNAL CHARACTERISTICS
+================================================================================
+
+SHIFTER DIGITAL OUTPUTS (GPIO)
+──────────────────────────────
+
+Pin State         Voltage        Description
+──────────────────────────────────────────────────
+Arduino OUTPUT LOW    0V         Pin grounded → Button "pressed"
+Arduino INPUT         5V         Pin floating → Pulled HIGH, button released
+Arduino OUTPUT HIGH   5V         Avoid! (conflicts with pull-up)
+
+Shift Pulse Timing:
+  1. Set pin to OUTPUT, LOW
+  2. Wait 40-100ms (shift duration)
+  3. Set pin to INPUT (float), will be pulled HIGH
+  4. Debounce delay: 100ms before next shift allowed
+
+Example Sequence (Shift Up):
+  T=0ms:    GPIO A3 → OUTPUT, LOW (Shift Up button engaged)
+  T=50ms:   GPIO A3 → INPUT (release, Fanatec pulls HIGH)
+  T=150ms:  Next shift allowed
+
+
+HANDBRAKE ANALOG OUTPUT (0V-5V)
+────────────────────────────────
+
+Brake Level         Expected Voltage        Examples
+───────────────────────────────────────────────────────
+Fully Released      0.4V minimum            Avoids recalibration
+Light Touch         1.5V                    Gentle braking
+Half Pressure       2.5V                    Mid-range
+Heavy Pressure      4.5V                    Hard braking
+Maximum Pressure    5.0V                    Lockup threshold
+
+Calibration Sequence (on every Fanatec startup):
+  1. Wheelbase initializes, expects brake at rest (0.4V min)
+  2. Wheelbase prompts: "Pull brake to maximum"
+  3. Brake moved to 5.0V
+  4. Wheelbase learns 0.4V → 0% and 5.0V → 100%
+  5. Ready for use
+
+
+================================================================================
+                      RESISTOR PLACEMENT
+================================================================================
+
+GPIO to RJ12 (why 1kΩ resistors?):
+───────────────────────────────────
+
+Arduino GPIO Output ──[1kΩ]── RJ12 Pin
+
+Reason: Current limiting
+  - Arduino GPIO max current: 40mA per pin
+  - RJ12 pull-up resistance: ~10-50kΩ
+  - 1kΩ resistor ensures safe current (5V / 1kΩ = 5mA)
+  - Protects Arduino if accidental short occurs
+  - Negligible voltage drop (5mA × 1kΩ = 5mV loss)
+
+Handbrake Analog (why 1kΩ + filter?):
+──────────────────────────────────────
+
++5V ─→ Brake Sensor/Pot
+         ↓
+        1kΩ (source impedance)
+         ↓
+       10nF ─→ GND (high-freq noise rejection)
+         ↓
+       1µF ─→ GND (low-freq ripple rejection)
+         ↓
+    Arduino A0 (ADC input)
+
+Capacitor Values:
+  - 10nF: Blocks frequencies > 10kHz (SPI noise filtering)
+  - 1µF: Blocks ripple and slow transients
+  - Combined: -3dB at ~1.6kHz (well above 100Hz ADC polling)
+
+
+================================================================================
+                      CONNECTOR PINOUT REFERENCE TABLE
+================================================================================
+
+│ Pin │ Shifter Name │ Shifter Use       │ Handbrake Name │ Handbrake Use     │
+├─────┼──────────────┼───────────────────┼────────────────┼───────────────────┤
+│  1  │ GND          │ Ground reference  │ GND            │ Ground reference  │
+│  2  │ NC           │ Not connected     │ GND            │ Ground (optional) │
+│  3  │ SEL          │ Mode selector     │ NC             │ Not connected     │
+│  4  │ DWN          │ Shift down button │ NC             │ Not connected     │
+│  5  │ UP           │ Shift up button   │ AOUT           │ Analog brake lvl  │
+│  6  │ +5V          │ Power supply      │ +5V            │ Power supply      │
+└─────┴──────────────┴───────────────────┴────────────────┴───────────────────┘
+
+
+================================================================================
+                            WIRE COLOR CONVENTION (Optional)
+================================================================================
+
+Standard Telephone RJ12 Color Order (6-wire):
+  1. White/Black  (Stripe 1)
+  2. Black
+  3. White/Red    (Stripe 2)
+  4. Red
+  5. White/Green  (Stripe 3)
+  6. Green
+
+Suggested Shifter Mapping (your choice, but be consistent):
+  Pin 1 (GND):     Black/White
+  Pin 2 (NC):      Black
+  Pin 3 (SEL):     Red/White
+  Pin 4 (DWN):     Red
+  Pin 5 (UP):      Green/White
+  Pin 6 (+5V):     Green
+
+Suggested Handbrake Mapping (your choice, but be consistent):
+  Pin 1 (GND):     Black/White
+  Pin 2 (GND):     Black
+  Pin 3 (NC):      Red/White
+  Pin 4 (NC):      Red
+  Pin 5 (AOUT):    Green/White
+  Pin 6 (+5V):     Green
+
+
+================================================================================
+                            TESTING CHECKLIST
+================================================================================
+
+□ Verify Nano powers on (LED on USB port)
+□ Verify USB Host Shield initializes (SPI communication OK)
+□ Verify USB devices enumerated (handbrake and shifter detected)
+□ Verify Shifter GPIO pins toggle LOW/HIGH via oscilloscope
+□ Verify Handbrake analog output 0.4V-5.0V range
+□ Verify RJ12 connectors have continuity to Nano pins
+□ Verify Fanatec base recognizes shifter in settings
+□ Verify Fanatec base recognizes handbrake in settings
+□ Test shifter up/down with manual input
+□ Test handbrake pressure response with manual input
+□ Test latency (<50ms for shifter, <30ms for handbrake)
+□ Test 1-hour extended gameplay session
+□ Verify no USB disconnections or errors
+
+
+================================================================================
+                          SAFETY & PROTECTION
+================================================================================
+
+IMPORTANT NOTES:
+
+⚠ Do NOT connect +5V from Fanatec directly to Arduino +5V without regulation
+  (Risk: Voltage spike from base supplies Arduino, potential brownout)
+  
+⚠ Do NOT drive Arduino GPIO OUTPUT HIGH to Fanatec pins
+  (Risk: Fanatec pull-up conflicts with Arduino high drive)
+  Use INPUT (floating, Fanatec pull-up) or OUTPUT LOW only
+
+⚠ Do NOT exceed 40mA per Arduino GPIO pin
+  (Risk: GPIO damage, brown-out)
+  Use resistor dividers for safety
+
+⚠ Do NOT allow handbrake analog to go below 0.4V at rest
+  (Risk: Fanatec recalibration triggers repeatedly)
+  Use pull-up resistor or bias circuit
+
+⚠ Ensure GND connection is solid (multiple points if possible)
+  (Risk: Signal integrity issues, noise)
+
+
+================================================================================
+                        TYPICAL PROJECT LAYOUT
+================================================================================
+
+Physical Arrangement (on prototyping board):
+    
+    ┌─────────────────────────────────────────────────────┐
+    │                                                     │
+    │  ┌──────────────┐  ┌──────────────┐                │
+    │  │  USB Host    │  │   Arduino    │                │
+    │  │  Shield      ├──┤   Nano       │                │
+    │  │              │  │              │                │
+    │  └──────────────┘  └──────────────┘                │
+    │         │                  │                        │
+    │         │              ┌────┴────┐                 │
+    │         │              │ Resistor│                 │
+    │         │              │ Network │                 │
+    │         │              │ 1kΩ x6  │                 │
+    │         │              └────┬────┘                 │
+    │         │                   │                      │
+    │  ┌─────────────────────────┴────────────┐         │
+    │  │                                      │         │
+    │  │  RJ12 Connectors                    │         │
+    │  │  ┌─────────┐  ┌─────────┐          │         │
+    │  │  │ Shifter │  │Handbrake│          │         │
+    │  │  │ (6-pin) │  │(6-pin)  │          │         │
+    │  │  └────┬────┘  └────┬────┘          │         │
+    │  │       │             │               │         │
+    │  │    to Fanatec Base (RJ12 cables)    │         │
+    │  └──────────────────────────────────────┘         │
+    │                                                     │
+    └─────────────────────────────────────────────────────┘
+
+
+================================================================================
+Document Version: 1.0 | Date: June 2026 | For: Fanatec USB Adapter Project
+================================================================================
