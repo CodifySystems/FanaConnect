@@ -37,17 +37,42 @@
  * 
  */
 
-#include <USB.h>
+#include <Usb.h>
 #include <usbhub.h>
 #include <hiduniversal.h>
 
 // ============================================================================
 // USB HOST SHIELD SETUP
 // ============================================================================
+//
+// HIDUniversal keeps VID/PID as protected members and delivers raw report
+// bytes only via the protected ParseHIDData() callback - there is no public
+// GetReport()/VID/PID accessor on the base class. Subclassing it is the
+// documented way (see examples/HID/USBHID_desc) to get at both.
+
+class HIDUniversal2 : public HIDUniversal {
+public:
+  HIDUniversal2(USB *p) : HIDUniversal(p) {}
+
+  uint16_t GetVID() { return VID; }
+  uint16_t GetPID() { return PID; }
+
+  volatile bool reportAvailable = false;
+  uint8_t report[64];
+  uint16_t reportLen = 0;
+
+protected:
+  void ParseHIDData(USBHID *hid, bool is_rpt_id, uint8_t len, uint8_t *buf) override {
+    if (len > sizeof(report)) len = sizeof(report);
+    memcpy(report, buf, len);
+    reportLen = len;
+    reportAvailable = true;
+  }
+};
 
 USB Usb;
 USBHub Hub1(&Usb);           // USB hub support (optional, for daisy-chain)
-HIDUniversal HID(&Usb);      // Universal HID parser (supports any game controller)
+HIDUniversal2 HID(&Usb);     // Universal HID parser (supports any game controller)
 
 // ============================================================================
 // STATE TRACKING
@@ -120,66 +145,65 @@ void loop() {
   // Service USB host controller
   // This must be called regularly (~10ms or faster) to maintain USB communication
   Usb.Task();
-  
+
+  // Low-level USB task-state diagnostic (prints only on change)
+  static uint8_t lastUsbState = 0xFF;
+  uint8_t usbState = Usb.getUsbTaskState();
+  if (usbState != lastUsbState) {
+    lastUsbState = usbState;
+    Serial.print(F("[USB task state changed] 0x"));
+    Serial.println(usbState, HEX);
+  }
+
   // Check if any USB HID device is ready (enumerated and responding)
   if (HID.isReady()) {
-    uint16_t currentVID = HID.VID;
-    uint16_t currentPID = HID.PID;
-    
+    uint16_t currentVID = HID.GetVID();
+    uint16_t currentPID = HID.GetPID();
+
     // Detect new device connection (VID/PID changed)
     if (!deviceConnected || (currentVID != lastVID || currentPID != lastPID)) {
       deviceConnected = 1;
       lastVID = currentVID;
       lastPID = currentPID;
       lastReportTime = 0;
-      
+
       printDeviceHeader();
     }
-    
-    // Read HID report from device
-    uint8_t report[64];  // Buffer for raw HID report
-    uint16_t reportLen = 0;
-    
-    // HID.GetReport syntax:
-    // GetReport(iface, reportType, reportID, reportLength, data, resultLength)
-    // - iface: 0 for first interface
-    // - reportType: HID_REPORT_TYPE_INPUT (0x01) for input reports
-    // - reportID: 0 for devices without report IDs
-    // - reportLength: max length to read
-    // - data: buffer to store report
-    // - resultLength: pointer to store actual length read
-    
-    uint8_t status = HID.GetReport(0, HID_REPORT_TYPE_INPUT, 0, 0, report, &reportLen);
-    
-    if (status == 0 && reportLen > 0) {
+
+    // Reports arrive asynchronously via ParseHIDData(), captured into
+    // HID.report/HID.reportLen; HID.reportAvailable flags a new one.
+    if (HID.reportAvailable) {
+      HID.reportAvailable = false;
+      uint16_t reportLen = HID.reportLen;
+
       // Successfully read a report
       // Print it with timing info to detect polling rate
-      
+
       uint32_t now = millis();
       uint32_t deltaTime = (lastReportTime == 0) ? 0 : (now - lastReportTime);
       lastReportTime = now;
-      
+
       // Only print if data changed (avoid spam for static reports)
       static uint8_t lastReport[64];
       static uint16_t lastReportLen = 0;
       uint8_t dataChanged = 0;
-      
+
       if (reportLen != lastReportLen) {
         dataChanged = 1;
       } else {
         for (uint16_t i = 0; i < reportLen; i++) {
-          if (report[i] != lastReport[i]) {
+          if (HID.report[i] != lastReport[i]) {
             dataChanged = 1;
             break;
           }
         }
       }
-      
+
       if (dataChanged) {
-        memcpy(lastReport, report, reportLen);
+        memcpy(lastReport, HID.report, reportLen);
         lastReportLen = reportLen;
-        
-        printReportData(report, reportLen, deltaTime);
+
+        printReportData(HID.report, reportLen, deltaTime);
         digitalWrite(13, HIGH);  // LED on when data received
         delay(20);
         digitalWrite(13, LOW);
@@ -211,14 +235,14 @@ void printDeviceHeader(void) {
   Serial.print(F("USB Device Connected:"));
   Serial.println();
   Serial.print(F("  VID: 0x"));
-  Serial.print(HID.VID, HEX);
+  Serial.print(HID.GetVID(), HEX);
   Serial.print(F(" ("));
-  Serial.print(HID.VID, DEC);
+  Serial.print(HID.GetVID(), DEC);
   Serial.println(F(")"));
   Serial.print(F("  PID: 0x"));
-  Serial.print(HID.PID, HEX);
+  Serial.print(HID.GetPID(), HEX);
   Serial.print(F(" ("));
-  Serial.print(HID.PID, DEC);
+  Serial.print(HID.GetPID(), DEC);
   Serial.println(F(")"));
   Serial.println();
   Serial.println(F("Now actuate the device (move stick, press buttons)..."));
@@ -275,7 +299,7 @@ void analyzeReportPattern(uint8_t* report, uint16_t len) {
     uint16_t val16LE = report[1] | (report[2] << 8);
     Serial.print(F("Bytes[1:2] as LE16="));
     Serial.print(val16LE, DEC);
-    Serial.print(F(" | ");
+    Serial.print(F(" | "));
   }
   
   // Look for button bytes (typically 0x00, 0x01, 0x02, 0x03 for HID buttons)
@@ -283,12 +307,12 @@ void analyzeReportPattern(uint8_t* report, uint16_t len) {
     Serial.print(F("Byte[5] as buttons=0x"));
     if (report[5] < 16) Serial.print(F("0"));
     Serial.print(report[5], HEX);
-    Serial.print(F("(");
+    Serial.print(F("("));
     for (uint8_t bit = 0; bit < 8; bit++) {
       if (report[5] & (1 << bit)) {
         Serial.print(F("B"));
         Serial.print(bit + 1);
-        Serial.print(F(" ");
+        Serial.print(F(" "));
       }
     }
     Serial.print(F(")"));
