@@ -89,6 +89,86 @@ SPECIFIC PIN USAGE:
 │ D9  (Port B, Bit 1) ............... INT  (Interrupt)                   │
 └─────────────────────────────────────────────────────────────────────────┘
 
+
+================================================================================
+      MAX3421E BREAKOUT MODULE POWER WIRING ("UHS mini v2.0" and similar)
+================================================================================
+
+If your USB Host board is a small breadboard-mounted breakout (silkscreen
+often reads "UHS mini v2.0", pinout labeled VCC/MAX_RST/GPX/INT/VBUS/
+CLK/MISO/MOSI/SS on the back) rather than a shield that plugs directly
+onto the Nano's header, it does NOT get its power wiring "for free" the
+way a stacking shield does. These three connections are easy to get
+wrong and caused hours of debugging on 2026-07-22 - get them right:
+
+┌─────────────────────────────────────────────────────────────────────────┐
+│ Module Pin │ Wire To              │ Voltage │ Purpose                  │
+├─────────────────────────────────────────────────────────────────────────┤
+│ VCC        │ Nano 3V3 pin         │ ~3.3V   │ MAX3421E chip's own      │
+│            │ (NEVER Nano 5V)      │         │ logic/core supply        │
+│ MAX_RST    │ tied to VCC          │ ~3.3V   │ Holds chip out of reset  │
+│            │ (do not leave        │         │ (library never drives    │
+│            │  floating)           │         │  this pin itself)        │
+│ VBUS       │ Nano 5V pin          │ ~5.0V   │ Powers the DOWNSTREAM    │
+│            │ (NEVER Nano 3V3)     │         │ USB device (handbrake/   │
+│            │                      │         │ shifter), per USB spec   │
+│ GND        │ Common with Nano GND │ 0V      │ Shared reference         │
+└─────────────────────────────────────────────────────────────────────────┘
+
+⚠⚠⚠ CRITICAL: VCC vs VBUS are TWO SEPARATE NETS - do not cross them ⚠⚠⚠
+
+  The MAX3421E chip's datasheet absolute maximum for VCC is only +4V
+  (normal operating range 3.0V-3.6V). Wiring VCC to the Nano's 5V pin
+  exceeds this and risks permanently damaging the chip's USB transceiver
+  even though basic SPI register communication may still appear to work
+  afterward (Usb.Init() can succeed while the analog USB-sensing front
+  end no longer detects any device attach - this is exactly what
+  happened on 2026-07-22 and required replacing the module).
+
+  VBUS is a completely different, separate net - it is the USB
+  connector's own +5V power pin, meant to power whatever device you
+  plug in. It is normally fine at 5V and unrelated to the chip's VCC.
+
+Symptom -> Likely Cause cheat sheet:
+  "USB Host Shield initialization failed" (Usb.Init() == -1)
+    -> MAX_RST floating (chip stuck in reset), or VCC not receiving
+       a stable ~3.3V. Check both before assuming the board is dead.
+
+  Init succeeds, but init/failure is INTERMITTENT across resets
+    -> Loose breadboard jumper on VCC or MAX_RST. Reseat firmly or
+       solder the connection.
+
+  Init succeeds, but connected devices never enumerate (no
+  "Device Connected" banner for ANY device tried) and the device's
+  own power LED doesn't light
+    -> VBUS not wired, or wired to the wrong rail. Multimeter VBUS -
+       should read ~5V. Wire from Nano 5V pin if it doesn't.
+
+  Init succeeds, VBUS/VCC both read correctly, but init/failure is
+  STILL intermittent or devices still never enumerate after fixing
+  the above
+    -> The MAX3421E's analog USB front-end may already be damaged
+       from prior over-voltage exposure (VCC previously on 5V). The
+       digital SPI interface can still respond to register reads even
+       when the analog USB-sensing circuitry is dead, so a successful
+       Usb.Init() does NOT rule this out. Try a second, known-good
+       module before further wiring debugging - see
+       src/discovery/USB_Device_Enumeration_Sketch, which prints a
+       low-level Usb.getUsbTaskState() value on every state change to
+       help distinguish "never sees a device attach at all" (electrical/
+       chip issue) from "sees attach but fails enumeration" (protocol
+       issue).
+
+Multi-device power note: if powering both the handbrake and shifter
+from this module's VBUS simultaneously (rather than one at a time
+during discovery), use a separate SELF-POWERED USB hub (own wall
+adapter, not bus-powered) between the module and the two devices - the
+Nano/MAX3421E combo only has a modest current budget to share. Prefer a
+USB 2.0 hub over USB 3.0; the extra bandwidth is unused for low/full-
+speed HID devices and USB 3.0 hubs' more complex internal chipset has
+been reported to enumerate less reliably with the MAX3421E than a
+plain USB 2.0 hub.
+
 ┌─────────────────────────────────────────────────────────────────────────┐
 │ FANATEC SHIFTER OUTPUT (Digital GPIO)                                   │
 ├─────────────────────────────────────────────────────────────────────────┤

@@ -31,11 +31,37 @@ Your handbrake and shifter are standard USB HID Game Controller devices, but the
 - USB cable with micro connector for Serial debugging
 
 ### Assembly Checklist
-- [ ] USB Host Shield stacked on Arduino Nano
+- [ ] USB Host Shield stacked on Arduino Nano (or, if using a breadboard-mounted
+      MAX3421E breakout module instead of a stacking shield, see the power
+      wiring warning below - it needs three separate connections a shield
+      would normally handle for you)
 - [ ] SPI pins connected: D10 (SS), D11 (MOSI), D12 (MISO), D13 (SCK), D9 (INT)
 - [ ] Power pins connected: +5V and GND
 - [ ] Arduino powered via USB micro port
-- [ ] Serial monitoring available (Arduino IDE or compatible terminal)
+- [ ] Serial monitoring available (Arduino IDE, compatible terminal, or
+      `src/discovery/serial_monitor.ps1` - see note below)
+
+> **Breakout-module power wiring (e.g. "UHS mini v2.0"):** if your Host
+> Shield is a small breakout board rather than a stacking shield, it exposes
+> `VCC`, `MAX_RST`, and `VBUS` as separate pins you must wire yourself:
+> - `VCC` -> Nano **3V3** pin, never 5V (MAX3421E absolute max VCC is 4V -
+>   wiring this to 5V can permanently damage the chip's USB transceiver)
+> - `MAX_RST` -> tied to `VCC` (must not be left floating, or the chip can
+>   sit permanently in reset and `Usb.Init()` will fail)
+> - `VBUS` -> Nano **5V** pin (this is the separate net that powers the
+>   downstream USB device - handbrake/shifter - and is fine at 5V)
+>
+> Full details and a symptom -> cause table are in
+> `docs/schematics/Pinout_Quick_Reference.txt`.
+
+**Serial monitoring tip:** `arduino-cli monitor` (and some terminal setups)
+exit or hang whenever the board resets or the USB-serial adapter drops out,
+which happens often while wiring/rewiring a breadboarded Host Shield.
+`src/discovery/serial_monitor.ps1` (PowerShell) reconnects automatically
+instead of dying:
+```
+powershell -File src/discovery/serial_monitor.ps1 -Port COM7 -BaudRate 115200
+```
 
 ### Verification
 ```
@@ -407,6 +433,44 @@ Check:
 3. Reseat the shield completely
 4. Try a different USB Shield (may be defective)
 5. Check Arduino isn't damaged (try example sketches without shield)
+6. **If using a breakout module (not a stacking shield):** this was the
+   actual root cause the last time this was debugged (2026-07-22), twice:
+   - `MAX_RST` left floating/unconnected - chip sits in permanent reset.
+     Tie it to `VCC`.
+   - `VCC` not receiving a stable ~3.3V (e.g. still wired to 5V, or a
+     loose breadboard connection). Multimeter it - should read close to
+     3.3V, not 3.9V+ and not 5V.
+   - If init succeeds on some resets but fails on others, suspect a loose
+     jumper on `VCC` or `MAX_RST` rather than a deeper fault - reseat or
+     solder it.
+   - See `docs/schematics/Pinout_Quick_Reference.txt` for the full
+     power-wiring reference and symptom table.
+
+---
+
+### "Devices never enumerate, no device power LED"
+
+**Symptoms:** Shield initializes fine, but no `USB Device Connected`
+banner ever appears for any device tried, and the connected device's own
+power LED doesn't light.
+
+**Solutions:**
+1. **Check VBUS wiring (breakout modules only):** `VBUS` is a separate
+   pin from `VCC` - it's the actual USB-socket +5V pin that powers the
+   downstream device. Multimeter it; should read ~5V. If it's floating,
+   low, or unwired, jumper it to the Nano's 5V pin (not 3V3 - that pin is
+   for `VCC` only, see above).
+2. **If VBUS and VCC both check out correctly and it's still not
+   enumerating for ANY device tried:** the sketch includes a low-level
+   diagnostic - it prints `Usb.getUsbTaskState()` every time it changes.
+   If that value never leaves `0x12` (`USB_DETACHED_SUBSTATE_WAIT_FOR_DEVICE`)
+   no matter what's plugged in, the MAX3421E's analog USB-sensing front end
+   isn't detecting bus activity at all. This can happen even when
+   `Usb.Init()` succeeds, because Init only exercises the digital SPI
+   register interface, not the analog USB sense path. If this chip
+   previously had `VCC` wired to 5V (exceeding its 4V absolute maximum)
+   at any point, this is the likely explanation, and the fix is a
+   replacement module rather than further wiring changes.
 
 ---
 
