@@ -55,7 +55,8 @@
                                       //    INPUT; base pull-up = HIGH = sequential
 //
 // Handbrake analog output: PWM on D3 (Timer2/OC2B) through an RC low-pass
-// (R=10k, C=100nF) to the handbrake RJ12 pin 5 (AOUT).
+// (R=1k, C=1uF) to the handbrake RJ12 pin 5 (AOUT). ~1k source impedance meets
+// Fanatec's <=1k AOUT expectation; an op-amp buffer could lower it further.
 // NOTE: Pinout_Quick_Reference.txt lists AOUT on A0, but A0 has no timer and
 // cannot generate PWM. D3 is the correct pin (D9-D13 are taken by the host
 // shield; D5/D6 share Timer0 with millis()). The pinout doc needs updating.

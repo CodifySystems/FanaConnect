@@ -221,14 +221,15 @@ HANDBRAKE WIRING:
 
 Arduino              RJ12 (Handbrake Port)      Description
 ──────────────────────────────────────────────────────────
-D3 ─[10kΩ]──┬─────→ Pin 5                      Brake Analog Signal (PWM out)
-             └─[100nF]→ GND                     RC low-pass: PWM → analog DC
+D3 ─[1kΩ]───┬─────→ Pin 5                      Brake Analog Signal (PWM out)
+             └─[1µF]──→ GND                     RC low-pass: PWM → analog DC
 GND ────────────────→ Pin 1 & Pin 2             Common Ground
 +5V ────────────────→ Pin 6                     Power
 
-  RC filter: R=10kΩ series, C=100nF to GND (corner ~160Hz). With Timer2 fast
-  PWM at ~62.5kHz this attenuates ripple to well under the ~8-bit brake
-  resolution. See src/firmware/FanaConnect_Firmware.
+  RC filter: R=1kΩ series, C=1µF to GND (corner ~160Hz). With Timer2 fast PWM
+  at ~62.5kHz this attenuates ripple to well under the ~8-bit brake resolution,
+  and the ~1kΩ source impedance meets the Fanatec AOUT expectation.
+  See src/firmware/FanaConnect_Firmware.
 
 
 POWER WIRING:
@@ -316,23 +317,22 @@ digitally from the USB handbrake (HID report), and the Arduino GENERATES the
 matching 0.4-5.0V level for the Fanatec base. There is no analog brake sensor
 wired to the Nano.
 
-D3 (Timer2 PWM, ~62.5kHz) ──[10kΩ]──┬──→ RJ12 Pin 5 (AOUT)
-                                      │
-                                    100nF ──→ GND
-                                      │
+D3 (Timer2 PWM, ~62.5kHz) ──[1kΩ]──┬──→ RJ12 Pin 5 (AOUT)
+                                     │
+                                    1µF ──→ GND
+                                     │
                                 (smoothed DC brake level)
 
 Filter values:
-  - R=10kΩ, C=100nF: -3dB corner ≈ 160Hz. At ~62.5kHz PWM the carrier sits
+  - R=1kΩ, C=1µF: -3dB corner ≈ 160Hz. At ~62.5kHz PWM the carrier sits
     ~390× above the corner, so ripple falls well under the ~8-bit (255-level)
     brake resolution.
+  - The ~1kΩ series R keeps output (source) impedance at ~1kΩ, matching the
+    Fanatec AOUT input's ≤1kΩ expectation — no buffer required.
 
-  ⚠ SOURCE-IMPEDANCE DECISION (open): a 10kΩ series R presents ~10kΩ output
-    impedance, but the Fanatec AOUT input expects ≤1kΩ. Two ways to satisfy
-    that without changing the corner frequency:
-      (a) R=1kΩ, C=1µF  → same ~160Hz corner, ~1kΩ source impedance, or
-      (b) keep 10kΩ/100nF and add a rail-to-rail op-amp unity-gain buffer.
-    Pick before finalizing the analog wiring.
+  OPTIONAL (later): if the base still loads the divider or more headroom is
+    wanted, drop in a rail-to-rail op-amp as a unity-gain buffer between the
+    filter and RJ12 Pin 5 (op-amps are on hand). Not needed for first bring-up.
 
 
 ================================================================================
