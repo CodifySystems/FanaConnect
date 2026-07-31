@@ -99,7 +99,7 @@ PHYSICAL NANO PINOUT:
     │ SCK    │   │      │  │A4    A5 ├──┬─ Shifter DOWN
     │ RST    │   │      │  │A6    A7 ├──┐
     │ +5V    │   │      │  │D0    D1 ├──┐
-    │ GND    │   │      │  │D2    D3 ├──┐
+    │ GND    │   │      │  │D2    D3 ├──┬─ Handbrake PWM (Timer2/OC2B)
     └────────┘   │      │  │D4    D5 ├──┐
                  │      │  │D6    D7 ├──┐
                  │      │  │D8    D9 ├──┬─ USB Shield INT
@@ -579,7 +579,59 @@ Physical Arrangement (on prototyping board):
 
 
 ================================================================================
-Document Version: 2.0 | Date: 2026-07-30 | For: Fanatec USB Adapter Project
+                      BILL OF MATERIALS (CANONICAL)
+================================================================================
+
+This is the single BOM for the project -- kept here alongside the wiring
+it corresponds to, rather than as separate copies in the other docs that
+drift out of sync (earlier drafts of Scope.md and
+Technical_Implementation.md each had their own BOM; both listed components,
+like a 1000uF decoupling cap and 6x 1kOhm resistors, that were never part of
+the actual design -- see git history if that speculative version is needed).
+
+Electronics:
+┌───────────────────────────────────┬─────┬────────────────────────────────┐
+│ Component                         │ Qty │ Notes                          │
+├───────────────────────────────────┼─────┼────────────────────────────────┤
+│ Arduino Nano (ATmega328, CH340)   │  1  │ Old-bootloader clone confirmed │
+│                                    │     │ working (cpu=atmega328old)     │
+│ USB Host Shield / MAX3421E module │  1  │ "UHS mini v2.0" breakout style; │
+│                                    │     │ see MAX3421E power wiring above│
+│ Self-powered USB 2.0 hub          │  1  │ For running handbrake+shifter  │
+│                                    │     │ simultaneously                 │
+│ RJ12 Connector (6P6C, female)     │  2  │ Shifter + Handbrake ports      │
+│ RJ12 Cable (6-wire)               │ ~2m │ Jumpers to connectors          │
+│ Resistor 1kΩ (1/4W)               │  2  │ Shifter A3/A5 current limiting │
+│ Resistor 10kΩ (1/4W)              │  1  │ Handbrake RC filter series R   │
+│ Capacitor 100nF (2A104K, ceramic) │  1  │ Handbrake RC filter            │
+│ Micro USB cable                   │  1  │ Bench development power        │
+│ USB 5V/1A power adapter           │  1  │ Bench development power        │
+└───────────────────────────────────┴─────┴────────────────────────────────┘
+
+Optional / future:
+┌───────────────────────────────────┬────────────────────────────────────┐
+│ Component                         │ Notes                              │
+├───────────────────────────────────┼────────────────────────────────────┤
+│ MCP6002 (dual op-amp)             │ Recommended handbrake output buffer│
+│                                    │ if compensated-duty headroom       │
+│                                    │ (Verified Findings 4.2.1) proves   │
+│                                    │ too tight -- rail-to-rail, spec'd  │
+│                                    │ for single-supply 1.8-6V           │
+│ Perfboard / breadboard            │ Prototype mounting                 │
+│ 3D-printed enclosure              │ Filament only                      │
+│ Additional 1kΩ resistor + wiring  │ If future H-Pattern SEL support    │
+│ for A1 -> RJ12 Pin 3               │ (Verified Findings 3.5.1) is added │
+└───────────────────────────────────┴────────────────────────────────────┘
+
+NOT suitable for the handbrake buffer role (evaluated and rejected):
+  - TL082: split-rail-oriented BiFET part, no documented single-supply
+    minimum -- not confirmed to work on a bare 5V rail
+  - LF356N: same era/family as TL082, typical recommended supply ~+-5V to
+    +-18V (10V+ total) -- likely below what a 5V single rail can offer
+
+================================================================================
+Document Version: 2.0 | Date: 2026-07-31 | For: Fanatec USB Adapter Project
 Updated against docs/analysis/FanaConnect_Verified_Findings.md (direct
-DMM/oscilloscope measurement of genuine Fanatec hardware).
+DMM/oscilloscope measurement of genuine Fanatec hardware). BOM consolidated
+here from the three previously-separate, drifted copies.
 ================================================================================

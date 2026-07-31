@@ -47,7 +47,7 @@ Game titles require direct peripheral connectivity for input recognition. Fanate
                     │                    │
                     │ ┌────────────────┐ │
                     │ │Handbrake Driver│─┼───→ RJ12 (Pin 5)
-                    │ │ (A0 PWM/ADC)   │ │
+                    │ │ (D3 Timer2 PWM)│ │
                     │ └────────────────┘ │
                     │                    │
                     └────────────────────┘
@@ -383,261 +383,17 @@ Fast PWM 8-bit, no prescale: `f_PWM = F_CPU / 256 = 16,000,000 / 256 = 62,500 Hz
 
 ## 5. FIRMWARE ARCHITECTURE
 
-### Core Data Structures
+Firmware is implemented. This section previously contained illustrative
+pre-hardware pseudocode (generic struct/state-machine sketches with
+placeholder VID/PIDs and a few details that turned out wrong, e.g. a 20/255
+"~0.4V at startup" duty value). All of that is superseded by the real
+implementation:
 
-```cpp
-// Device state
-struct DeviceState {
-  struct {
-    uint8_t connected;
-    uint8_t button1;      // 0 = released, 1 = pressed
-    uint8_t button2;      // 0 = released, 1 = pressed
-    uint32_t lastShift;   // millis() timestamp
-  } shifter;
-  
-  struct {
-    uint8_t connected;
-    uint16_t rawValue;    // 0 → N (from USB)
-    uint16_t maxValue;    // Calibration constant
-    uint32_t lastUpdate;
-  } handbrake;
-} device;
-
-// GPIO state (shifter buttons)
-struct ShifterGPIO {
-  uint8_t upPin;
-  uint8_t downPin;
-  uint8_t state;        // 0=idle, 1=shifting_up, 2=shifting_down
-  uint32_t pulseStart;
-  uint8_t debounceDelay;  // ms
-} shifter_gpio;
-
-// Handbrake output
-struct HandbrakeOutput {
-  uint8_t pwmPin;
-  uint8_t lastDuty;      // 0-255 (pwm_value)
-  uint32_t lastUpdate;
-} handbrake_output;
-```
-
-### Control Flow - Main Loop
-
-```cpp
-void setup() {
-  Serial.begin(115200);
-  
-  // USB Host Shield
-  if (Usb.Init() == -1) {
-    Serial.println("FATAL: USB initialization failed");
-    while(1) delay(1000);
-  }
-  
-  // GPIO configuration
-  pinMode(shifter_gpio.upPin, INPUT);
-  pinMode(shifter_gpio.downPin, INPUT);
-  
-  // PWM for handbrake
-  pinMode(handbrake_output.pwmPin, OUTPUT);
-  analogWrite(handbrake_output.pwmPin, 20);  // ~0.4V at startup
-  
-  device.handbrake.maxValue = 32768;  // Adjust based on your device
-  
-  Serial.println("Initialization complete");
-}
-
-void loop() {
-  // Service USB host controller
-  Usb.Task();
-  
-  // Update shifter state machine
-  updateShifterStateMachine();
-  
-  // Update handbrake analog output
-  updateHandbrakeOutput();
-  
-  // Watchdog/diagnostics (optional)
-  checkConnectionHealth();
-  
-  delay(10);  // 100Hz main loop frequency
-}
-```
-
-### Shifter Driver Implementation
-
-```cpp
-void updateShifterStateMachine(void) {
-  uint32_t now = millis();
-  
-  switch (shifter_gpio.state) {
-    case SHIFTER_IDLE:
-      if (device.shifter.connected) {
-        // Check for shift commands from USB
-        if (device.shifter.button1 && (now - device.shifter.lastShift > 150)) {
-          // Shift up requested
-          shifter_gpio.state = SHIFTER_SHIFTING_UP;
-          shifter_gpio.pulseStart = now;
-          
-          // Drive pin LOW
-          digitalWrite(shifter_gpio.upPin, LOW);
-          pinMode(shifter_gpio.upPin, OUTPUT);
-          
-          device.shifter.lastShift = now;
-          Serial.println("SHIFT: UP");
-        }
-        else if (device.shifter.button2 && (now - device.shifter.lastShift > 150)) {
-          // Shift down requested
-          shifter_gpio.state = SHIFTER_SHIFTING_DOWN;
-          shifter_gpio.pulseStart = now;
-          
-          digitalWrite(shifter_gpio.downPin, LOW);
-          pinMode(shifter_gpio.downPin, OUTPUT);
-          
-          device.shifter.lastShift = now;
-          Serial.println("SHIFT: DOWN");
-        }
-      }
-      break;
-      
-    case SHIFTER_SHIFTING_UP:
-      if (now - shifter_gpio.pulseStart >= 50) {  // 50ms pulse
-        // Release pin (INPUT lets it float HIGH)
-        pinMode(shifter_gpio.upPin, INPUT);
-        shifter_gpio.state = SHIFTER_DEBOUNCING_UP;
-      }
-      break;
-      
-    case SHIFTER_SHIFTING_DOWN:
-      if (now - shifter_gpio.pulseStart >= 50) {
-        pinMode(shifter_gpio.downPin, INPUT);
-        shifter_gpio.state = SHIFTER_DEBOUNCING_DOWN;
-      }
-      break;
-      
-    case SHIFTER_DEBOUNCING_UP:
-    case SHIFTER_DEBOUNCING_DOWN:
-      if (now - shifter_gpio.pulseStart >= 150) {  // 100ms total debounce
-        shifter_gpio.state = SHIFTER_IDLE;
-      }
-      break;
-  }
-}
-```
-
-### Handbrake Driver Implementation
-
-```cpp
-void updateHandbrakeOutput(void) {
-  uint32_t now = millis();
-  
-  // Only update if value changed or 50ms elapsed
-  if (device.handbrake.connected && 
-      (now - device.handbrake.lastUpdate >= 50)) {
-    
-    // Map USB value (0 → maxValue) to PWM duty (20 → 255)
-    // 20 = ~0.4V at 5V rail, 255 = 5.0V
-    uint16_t pwmValue = map(device.handbrake.rawValue, 
-                           0, device.handbrake.maxValue,
-                           20, 255);
-    
-    // Clamp to safe range
-    pwmValue = constrain(pwmValue, 20, 255);
-    
-    // Only write if value changed (reduce bus congestion)
-    if (pwmValue != handbrake_output.lastDuty) {
-      analogWrite(handbrake_output.pwmPin, pwmValue);
-      handbrake_output.lastDuty = pwmValue;
-      
-      // Optional: Serial debug
-      // Serial.print("Brake: ");
-      // Serial.println(pwmValue);
-    }
-    
-    device.handbrake.lastUpdate = now;
-  }
-  
-  // Detect disconnection
-  if (now - device.handbrake.lastUpdate > 500) {
-    if (device.handbrake.connected) {
-      device.handbrake.connected = 0;
-      analogWrite(handbrake_output.pwmPin, 20);  // Safe state: minimum voltage
-      Serial.println("Handbrake disconnected");
-    }
-  }
-}
-```
-
-### HID Report Parser
-
-```cpp
-class GameControllerParser : public HIDReportParser {
-public:
-  virtual void Parse(HID* hid, bool isReport, uint8_t len, uint8_t* buf) {
-    // Identify device by VID/PID
-    uint16_t vid = hid->VID;
-    uint16_t pid = hid->PID;
-    
-    // Handle multiple device types
-    if (isHandbrakeDevice(vid, pid)) {
-      parseHandbrake(buf, len);
-    }
-    else if (isShifterDevice(vid, pid)) {
-      parseShifter(buf, len);
-    }
-  }
-  
-private:
-  bool isHandbrakeDevice(uint16_t vid, uint16_t pid) {
-    // Define your handbrake VID/PID here
-    return (vid == 0x???? && pid == 0x????);
-  }
-  
-  bool isShifterDevice(uint16_t vid, uint16_t pid) {
-    // Define your shifter VID/PID here
-    return (vid == 0x???? && pid == 0x????);
-  }
-  
-  void parseHandbrake(uint8_t* buf, uint8_t len) {
-    // Assuming standard HID game controller layout
-    // Byte 1-2: X-Axis (little-endian 16-bit)
-    if (len >= 2) {
-      uint16_t rawValue = (buf[2] << 8) | buf[1];  // Adjust indices per your device
-      device.handbrake.rawValue = rawValue;
-      device.handbrake.connected = 1;
-      device.handbrake.lastUpdate = millis();
-    }
-  }
-  
-  void parseShifter(uint8_t* buf, uint8_t len) {
-    // Assuming standard HID game controller layout
-    // Button byte typically at buf[5] or buf[6]
-    if (len >= 6) {
-      uint8_t buttonByte = buf[5];  // Adjust per your device
-      
-      device.shifter.button1 = (buttonByte >> 0) & 1;  // Button 0
-      device.shifter.button2 = (buttonByte >> 1) & 1;  // Button 1
-      
-      device.shifter.connected = 1;
-      
-      // Debug output
-      Serial.print("Shifter: ");
-      Serial.print("B1="); Serial.print(device.shifter.button1);
-      Serial.print(" B2="); Serial.println(device.shifter.button2);
-    }
-  }
-} gameControllerParser;
-```
-
-### Instantiation and Attachment
-
-```cpp
-GameControllerParser gcParser;
-
-void setup() {
-  // ... USB initialization ...
-  
-  HID.SetReportParser(0, &gcParser);
-}
-```
+- **Firmware:** `src/firmware/FanaConnect_Firmware/FanaConnect_Firmware.ino`
+  — HID device routing by VID/PID, non-blocking shifter pulse state machine,
+  handbrake PWM+RC output with duty targets compensated for the measured
+  ~54kΩ Fanatec input impedance (see Verified Findings Section 4.2.1)
+- **HID report parsing details:** `src/discovery/Device_Discovery_Results.md`
 
 ---
 
@@ -812,25 +568,10 @@ RC Filter (as implemented):
 
 ## 8. DEVELOPMENT & TESTING PROTOCOL
 
-### Phase 1: USB Enumeration (2-4 hours)
+USB enumeration/device discovery (formerly "Phase 1" here) is complete —
+see `src/discovery/Device_Discovery_Results.md`. Remaining bring-up phases:
 
-**Goal:** Obtain VID/PID and HID report structure for both devices
-
-1. Load enumeration sketch
-2. Connect handbrake USB only → log outputs
-3. Connect shifter USB only → log outputs
-4. Document:
-   - Exact VID/PID for each
-   - Report length
-   - Byte positions of X-axis and buttons
-   - Value ranges (min/max for axis)
-
-**Success criteria:**
-- Serial monitor shows VID/PID clearly
-- Raw HID reports printed and changing as device actuated
-- Identify which byte(s) contain relevant data
-
-### Phase 2: GPIO Driver Validation (4-6 hours)
+### Phase 1: GPIO Driver Validation (4-6 hours)
 
 **Goal:** Verify shifter GPIO logic works at Nano speed
 
@@ -853,7 +594,7 @@ delay(100);
 
 **Measurement:** Oscilloscope on pin should show LOW pulse ~50ms, then return to HIGH
 
-### Phase 3: Handbrake PWM Calibration (4-6 hours)
+### Phase 2: Handbrake PWM Calibration (4-6 hours)
 
 **Goal:** Establish correct USB value → PWM duty mapping
 
@@ -880,7 +621,7 @@ and monotonicity matter more than hitting these numbers exactly (Section 4.1).
 
 **Adjustment:** If mapping is non-linear, apply gain/offset correction in firmware.
 
-### Phase 4: Integration & Game Testing (8-12 hours)
+### Phase 3: Integration & Game Testing (8-12 hours)
 
 1. Connect both USB devices
 2. Run full firmware on Nano
@@ -903,89 +644,12 @@ and monotonicity matter more than hitting these numbers exactly (Section 4.1).
 
 ## 9. DIAGNOSTIC & DEBUG FEATURES
 
-### Serial Debug Output Format
-
-```cpp
-void printDebugInfo(void) {
-  uint32_t now = millis();
-  static uint32_t lastPrint = 0;
-  
-  if (now - lastPrint >= 500) {  // Every 500ms
-    Serial.print("T=");
-    Serial.print(now);
-    
-    Serial.print(" | Shifter: ");
-    Serial.print(device.shifter.connected ? "OK" : "NC");
-    Serial.print(" B1=");
-    Serial.print(device.shifter.button1);
-    Serial.print(" B2=");
-    Serial.print(device.shifter.button2);
-    
-    Serial.print(" | Brake: ");
-    Serial.print(device.handbrake.connected ? "OK" : "NC");
-    Serial.print(" Val=");
-    Serial.print(device.handbrake.rawValue);
-    Serial.print("/");
-    Serial.print(device.handbrake.maxValue);
-    Serial.print(" PWM=");
-    Serial.print(handbrake_output.lastDuty);
-    
-    Serial.print(" | Temp=");
-    Serial.print(readInternalTemp());
-    Serial.println("C");
-    
-    lastPrint = now;
-  }
-}
-```
-
-### Health Check / Watchdog
-
-```cpp
-void checkConnectionHealth(void) {
-  uint32_t now = millis();
-  static uint32_t lastHealth = 0;
-  
-  if (now - lastHealth >= 5000) {  // Every 5 seconds
-    
-    // Check for USB staleness
-    if (Usb.getUsbTaskState() != USB_STATE_RUNNING) {
-      Serial.println("ERROR: USB not running");
-    }
-    
-    // Check for device disconnections
-    if (device.shifter.connected && (now - device.shifter.lastShift > 10000)) {
-      Serial.println("WARNING: No shifter activity for 10s");
-    }
-    
-    if (device.handbrake.connected && (now - device.handbrake.lastUpdate > 500)) {
-      Serial.println("WARNING: Handbrake stale");
-    }
-    
-    lastHealth = now;
-  }
-}
-```
-
-### Internal Temperature Monitoring
-
-The ATmega328P has an internal temperature sensor. Useful for detecting thermal stress:
-
-```cpp
-int readInternalTemp(void) {
-  // Reference: https://arduino.stackexchange.com/questions/409/
-  ADMUX = (1 << REFS1) | (1 << REFS0) | (1 << MUX3);
-  delay(2);
-  ADCSRA |= (1 << ADSC);
-  while (bit_is_set(ADCSRA, ADSC));
-  
-  uint16_t raw = ADCL;
-  raw |= (ADCH << 8);
-  
-  // Conversion: (raw - 125) / 1.22 + 25 (approximate)
-  return (raw - 125) * 82 / 100 + 25;
-}
-```
+The implemented firmware uses simple `Serial.println()` diagnostics
+(connection state changes, shift events) rather than the structured
+debug-dashboard/watchdog/temperature-monitoring functions previously
+sketched in this section, none of which were ever built. See
+`src/firmware/FanaConnect_Firmware/FanaConnect_Firmware.ino` for the actual
+serial output.
 
 ---
 
@@ -1009,21 +673,11 @@ int readInternalTemp(void) {
 
 ## 11. BILL OF MATERIALS
 
-| Component | Qty | Mfr | Cost | Notes |
-|-----------|-----|-----|------|-------|
-| Arduino Nano ATmega328P | 1 | Various | $6-10 | Requires FTDI serial chip |
-| USB Host Shield 2.0 Mini | 1 | sparkfun/felis | $20-25 | Max3421E + SPI headers |
-| RJ12 Female Connector (6P6C) | 2 | various | $1-2 | Telephone jack compatible |
-| RJ12 Stranded Cable (6-wire) | 3m | various | $2-3 | For jumpers |
-| Resistor 1kΩ 1/4W | 6 | any | $0.10 | GPIO current limiting |
-| Resistor 10kΩ 1/4W | 1 | any | $0.05 | RC filter |
-| Capacitor 100nF (0.1µF) | 1 | any | $0.10 | RC filter high-freq |
-| Capacitor 1000µF 6.3V | 1 | any | $0.20 | Power supply decoupling |
-| USB Micro-B Cable | 1 | any | $2-3 | For Arduino power |
-| USB 5V/1A Power Adapter | 1 | any | $5-8 | Option A supply |
-| Perfboard 5x7cm | 1 | any | $1-2 | Component mounting |
-| Hookup Wire 22AWG | 10m | any | $2-3 | Soldering |
-| **Total** | | | **$40-60** | Excludes USB devices |
+See `docs/schematics/Pinout_Quick_Reference.txt` for the canonical bill of
+materials — kept in one place alongside the wiring diagrams instead of as a
+separate copy that drifts out of sync (an earlier version of this table
+listed a 1000µF decoupling cap and 6x 1kΩ resistors that were never part of
+the actual design — only 2 are wired, to A3/A5).
 
 ---
 
@@ -1034,8 +688,13 @@ int readInternalTemp(void) {
   - `/examples/HID/HIDBoot` - Advanced HID enumeration
 
 - **Fanatec Pinouts:** https://github.com/FendtXerion3800/Fanatec-Pinout/wiki
-  - Shifter spec: RJ12 Pin 1,3,4,5,6; active LOW; sequential default
-  - Handbrake spec: RJ12 Pin 1,2,5,6; analog 0-5V; auto-calibrating
+  (external reference, cross-checked against genuine hardware — see
+  `docs/analysis/FanaConnect_Verified_Findings.md`)
+  - Shifter spec: RJ12 Pin 1,3,4,5,6; active LOW sequential; pin 3 mode
+    select VERIFIED correct (HIGH=Sequential, LOW=H-Pattern)
+  - Handbrake spec: RJ12 Pins 1,5,6 active (pin 2 unused on genuine unit);
+    analog range VERIFIED ~1.4V-4.15V, not this wiki's generic 0-5V;
+    auto-calibrating (confirmed)
 
 - **ATmega328P Datasheet:** Microchip DS40001974
   - GPIO characteristics (source/sink current)
@@ -1107,6 +766,6 @@ Fanatec input loading) targets that.
 
 ---
 
-**Document Version:** 2.0 (Expert Level)  
-**Last Updated:** June 2026  
-**Scope:** Complete technical implementation for experienced embedded systems engineer
+**Document Version:** 3.0 — revised against direct hardware measurement  
+**Last Updated:** 2026-07-31  
+**Scope:** Technical implementation detail, cross-referenced with `docs/analysis/FanaConnect_Verified_Findings.md`

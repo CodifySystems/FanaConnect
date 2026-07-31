@@ -2,7 +2,7 @@
 
 **Project:** USB Handbrake & Sequential Shifter to Fanatec Base Adapter  
 **Target Hardware:** Arduino Nano (ATmega328) + USB Host Shield 2.0 Mini  
-**Status:** Pre-Development Planning
+**Status:** Firmware implemented, hardware bring-up/bench-test phase (see `.claude/plan/PROJECT_INDEX_AND_QUICKSTART.md` for current status)
 
 > **Verified hardware data available.** The handbrake voltage/pinout figures
 > originally in this document were unsourced placeholders written during
@@ -365,265 +365,34 @@ Fanatec Base 5V Output (RJ12 Pin 6):
 
 ## 5. FIRMWARE ARCHITECTURE
 
-### Core Software Modules
+Firmware is implemented — this section previously contained a pre-hardware
+architecture sketch, a speculative week-by-week roadmap, and illustrative
+example code (using A0 for the handbrake output, among other details that
+turned out wrong). All of that is superseded by the real implementation:
 
-```
-main.ino
-├── Initialization
-│   ├── USB Host Shield setup (SPI, MAX3421E)
-│   ├── Arduino GPIO configuration (outputs, ADC)
-│   ├── Serial debug interface (optional)
-│   └── Device enumeration (HID devices)
-│
-├── USB Device Management (hiduniversal.h)
-│   ├── Enumerate connected devices
-│   ├── Identify Handbrake (VID/PID or usage page)
-│   ├── Identify Shifter (VID/PID or usage page)
-│   ├── Maintain connection state
-│   └── Error recovery
-│
-├── Handbrake Processing
-│   ├── Parse USB HID reports (button/analog values)
-│   ├── Map USB axis/buttons to 0-255 range
-│   ├── Apply any linearization/calibration
-│   ├── Update Arduino A0 analog output via PWM (if needed)
-│   │   or direct to ADC if input-only scenario
-│   └── Send to Fanatec base at ~100Hz polling
-│
-├── Shifter Processing
-│   ├── Parse USB HID reports (button states)
-│   ├── Detect gear change requests (sequential logic)
-│   ├── Update Arduino A3/A5 GPIO LOW on shift request
-│   ├── Release (float) pins after 50ms pulse
-│   └── Prevent double-shifts via debounce/state machine
-│
-├── Fanatec Protocol Output
-│   ├── GPIO write for digital signals (shifter buttons)
-│   ├── Analog write for potentiometer signal (handbrake)
-│   ├── Timing: Shift pulses 40-100ms, handbrake analog at 10-20ms poll
-│   └── Error detection (timeout, loss of signal)
-│
-└── Optional Features
-    ├── Serial debug output (baud rate 115200)
-    ├── LED status indicators (connection, activity)
-    ├── Configuration via EEPROM (calibration data)
-    └── Watchdog timer (safe state on microcontroller hang)
-```
-
-### Software Development Roadmap
-
-#### Phase 1: Hardware Bringup (Week 1)
-```
-☐ Install USB Host Shield library (felis/USB_Host_Shield_2.0)
-☐ Test basic USB enumeration with example sketch
-☐ Verify MAX3421E SPI communication (with debug output)
-☐ Confirm Arduino GPIO output capability
-☐ Test analog input from potentiometer on A0
-☐ Create simple test sketch: enumerate USB devices, print VID/PID
-```
-
-#### Phase 2: HID Device Parsing (Week 2)
-```
-☐ Integrate hiduniversal.h from USB Host Shield library
-☐ Write USB device enumeration code
-☐ Implement device identification (Handbrake & Shifter)
-  - Document actual VID/PID values for your specific USB peripherals
-  - May need to reverse-engineer HID reports if proprietary
-☐ Parse HID reports for handbrake (typically: analog axis)
-☐ Parse HID reports for shifter (typically: digital buttons for up/down)
-☐ Serial debug output showing parsed values in real-time
-```
-
-#### Phase 3: Fanatec Output Implementation (Week 3)
-```
-☐ Write shifter GPIO driver
-  - Pulse-driven outputs (HIGH → LOW → floating)
-  - Debounce logic (prevent bounce-triggered shifts)
-  - Safety: Ensure pins are safe-state on disconnect
-☐ Write handbrake analog driver
-  - Map USB value (0-255 or 0-1000) → Arduino ADC simulation
-  - Option A: Use PWM on PWM-capable pin if needed
-  - Option B: Direct GPIO if Fanatec expects digital signal
-  - Calibration: determine min/max USB values → 0-5V Fanatec range
-☐ Test shifter with actual Fanatec base
-☐ Test handbrake with actual Fanatec base
-☐ Verify game recognition (check if Fanatec settings see inputs)
-```
-
-#### Phase 4: Integration & Optimization (Week 4)
-```
-☐ Full system integration test
-  - USB peripherals connected
-  - Arduino Nano connected to Fanatec base
-  - Game running with both shifter and handbrake active
-☐ Latency measurement (oscilloscope: USB event → GPIO/analog change)
-  - Target: <50ms end-to-end latency for shifter
-  - Target: <20ms update rate for handbrake
-☐ Stress testing (extended play session, button mashing)
-☐ Power consumption verification
-☐ Code cleanup and documentation
-☐ Final calibration (if needed)
-```
-
-### Example Code Structure
-
-```cpp
-#include <USB.h>
-#include <usbhub.h>
-#include <hiduniversal.h>
-
-// USB Host Shield
-USB Usb;
-USBHub Hub1(&Usb);
-HIDUniversal HID(&Usb);
-
-// Pin Definitions
-const int SHIFTER_UP_PIN = A3;
-const int SHIFTER_DOWN_PIN = A5;
-const int SHIFTER_SEL_PIN = A1;
-const int HANDBRAKE_PIN = A0;
-
-// State Variables
-uint8_t currentGear = 0;
-uint16_t brakeValue = 0;
-
-void setup() {
-  Serial.begin(115200);
-  
-  // Initialize GPIO
-  pinMode(SHIFTER_UP_PIN, INPUT_PULLUP);
-  pinMode(SHIFTER_DOWN_PIN, INPUT_PULLUP);
-  pinMode(SHIFTER_SEL_PIN, INPUT_PULLUP);
-  
-  // Initialize USB
-  if (Usb.Init() == -1) {
-    Serial.println("USB Host Shield initialization failed");
-    while(1) delay(1000);
-  }
-  
-  Serial.println("System initialized");
-}
-
-void loop() {
-  Usb.Task();
-  
-  // Check if USB devices are connected
-  if (HID.isReady()) {
-    uint8_t data[8];
-    
-    // Read HID reports
-    if (HID.GetReport(0, HID_REPORT_TYPE_INPUT, data) == 0) {
-      
-      // Process handbrake (example: analog axis on data[0])
-      brakeValue = data[0] * 2; // Convert 0-127 USB → 0-254 Arduino
-      
-      // Process shifter (example: buttons on data[1])
-      processShifterInput(data[1]);
-      
-      // Send to Fanatec
-      updateFanatecOutputs();
-    }
-  }
-  
-  delay(10); // ~100Hz polling
-}
-
-void processShifterInput(uint8_t buttonByte) {
-  // Decode button presses (implementation depends on your USB device)
-  // Example: bit 0 = up, bit 1 = down
-  if (buttonByte & 0x01) {
-    shiftUp();
-  }
-  if (buttonByte & 0x02) {
-    shiftDown();
-  }
-}
-
-void shiftUp() {
-  digitalWrite(SHIFTER_UP_PIN, LOW);    // Activate
-  delay(50);                             // Pulse duration
-  digitalWrite(SHIFTER_UP_PIN, HIGH);   // Release
-}
-
-void shiftDown() {
-  digitalWrite(SHIFTER_DOWN_PIN, LOW);
-  delay(50);
-  digitalWrite(SHIFTER_DOWN_PIN, HIGH);
-}
-
-void updateFanatecOutputs() {
-  // Handbrake: write analog value (PWM or direct ADC simulation)
-  analogWrite(HANDBRAKE_PIN, map(brakeValue, 0, 255, 0, 255));
-  
-  // Shifter selector: keep HIGH for sequential mode
-  digitalWrite(SHIFTER_SEL_PIN, HIGH);
-}
-```
+- **Firmware:** `src/firmware/FanaConnect_Firmware/FanaConnect_Firmware.ino`
+  — HID→Fanatec bridge, handbrake PWM+RC output, sequential shifter GPIO
+- **Device discovery:** `src/discovery/Device_Discovery_Results.md` — actual
+  VID/PIDs and HID report layouts for the specific USB peripherals used
+- **Verified hardware behavior:** `docs/analysis/FanaConnect_Verified_Findings.md`
 
 ---
 
 ## 6. USB DEVICE IDENTIFICATION
 
-### Critical Information Needed (BEFORE CODE STARTS)
+Device discovery is complete. The actual USB peripherals used by this
+project, their VID/PIDs, and their full HID report layouts are documented
+in `src/discovery/Device_Discovery_Results.md`:
 
-You MUST identify the exact USB devices to know how to parse them:
+- **Conspit H3 Hydraulic Handbrake** (`0x3514`/`0x000A`) — 12-bit LE brake
+  axis in report bytes `[1:2]`
+- **Sim-Lab Push-Pull Shifter** (`0x04D8`/`0xE75F`) — 1-byte report, bit 0 =
+  up, bit 1 = down
 
-**For Each USB Peripheral:**
-1. **Vendor ID (VID)** - First 4 hex digits of USB descriptor
-2. **Product ID (PID)** - Second 4 hex digits
-3. **HID Report Structure** - What data bytes contain what values
-4. **Update Rate** - How often device sends data
-
-**How to Discover (if not documented):**
-
-```cpp
-// Temporary debug sketch to enumerate and inspect devices:
-#include <USB.h>
-#include <hiduniversal.h>
-
-USB Usb;
-HIDUniversal HID(&Usb);
-
-void setup() {
-  Serial.begin(115200);
-  Usb.Init();
-}
-
-void loop() {
-  Usb.Task();
-  
-  if (HID.isReady()) {
-    Serial.print("VID: 0x");
-    Serial.print(HID.VID, HEX);
-    Serial.print(" PID: 0x");
-    Serial.println(HID.PID, HEX);
-    
-    // Read raw HID reports and dump hex
-    uint8_t data[64];
-    uint16_t len = HID.GetReport(0, HID_REPORT_TYPE_INPUT, data);
-    
-    Serial.print("Report Length: "); Serial.println(len);
-    Serial.print("Data: ");
-    for (int i = 0; i < len; i++) {
-      Serial.print(data[i], HEX); Serial.print(" ");
-    }
-    Serial.println();
-    delay(500);
-  }
-}
-```
-
-### Handbrake & Shifter Typical Patterns
-
-**USB Handbrake (Generic HID Joystick Interface)**
-- Usually: Analog axis (8 or 10 bits) for brake pressure
-- Report structure: `[...] [Brake_Value_Low] [Brake_Value_High] [...]`
-- Byte order: Little-endian or big-endian (device-specific)
-
-**USB Shifter (Generic HID Joystick/Game Controller)**
-- Usually: Multiple buttons (up, down, possibly mode select)
-- Report structure: `[Button_Byte]` where bits represent buttons
-- Bit mapping: e.g., bit 0 = up shift, bit 1 = down shift
+The enumeration sketch used to capture this (`src/discovery/USB_Device_Enumeration_Sketch/`)
+and the step-by-step discovery procedure (`src/discovery/USB_Device_Discovery_Guide.md`)
+remain in the repo for characterizing any future peripheral (e.g. an
+H-pattern shifter, see Section 3).
 
 ---
 
@@ -755,97 +524,13 @@ supply enough current for Arduino + Shield + Fanatec outputs.
 
 ## 9. BILL OF MATERIALS (BoM)
 
-### Electronics
-
-| Component | Qty | Estimated Cost | Notes |
-|-----------|-----|-----------------|-------|
-| Arduino Nano (ATmega328) | 1 | $5-8 | Clone acceptable |
-| USB Host Shield 2.0 (Mini) | 1 | $20-25 | Must support SPI |
-| RJ12 Connector (6P6C) | 2 | $2-4 | Standard telephone jack, female |
-| RJ12 Cable (6-wire) | 2m | $3-5 | For jumpers between connectors |
-| 1kΩ Resistor (1/4W) | 4 | $0.35 | For shifter GPIO current limiting |
-| 10kΩ Resistor (1/4W) | 1 | $0.10 | Handbrake RC filter series resistor |
-| 100nF Capacitor (2A104K, ceramic) | 1 | $0.10 | Handbrake RC filter |
-| Micro USB Cable | 1 | $2-3 | For bench development power |
-| USB Power Adapter (5V/1A) | 1 | $5-10 | For bench development power |
-| **Total (excl. USB devices)** | - | **$38-60** | |
-
-### Optional Components
-
-| Component | Purpose | Cost |
-|-----------|---------|------|
-| Perfboard/Breadboard | Prototype mounting | $3-5 |
-| 3D-printed enclosure | Professional appearance | DIY (filament only: $2-5) |
-| Ferrite beads (10x) | EMI filtering | $1-2 |
-| Test points/headers | Debug access | $1-2 |
-| Power indicator LED + resistor | Status indication | $0.50 |
+See `docs/schematics/Pinout_Quick_Reference.txt` for the canonical bill of
+materials (kept alongside the wiring diagrams it corresponds to, so it
+doesn't drift out of sync the way three separate copies did).
 
 ---
 
-## 10. IMPLEMENTATION TIMELINE
-
-### Week 1: Hardware Setup & Bringup
-- [ ] Assemble Arduino Nano + USB Host Shield
-- [ ] Prepare RJ12 connectors and cables
-- [ ] Flash Arduino with USB Host Shield example
-- [ ] Verify USB enumeration of handbrake and shifter
-- **Deliverable:** USB device list with VID/PID
-
-### Week 2: HID Parsing & USB Communication
-- [ ] Reverse-engineer HID report format for both devices
-- [ ] Implement device-specific parsers
-- [ ] Serial output showing real-time parsed values
-- [ ] Validate handbrake analog range (0-255 or similar)
-- [ ] Validate shifter button states
-- **Deliverable:** Real-time serial debug showing input values
-
-### Week 3: Fanatec Protocol Implementation
-- [ ] Implement GPIO shifter control (pulse logic)
-- [ ] Implement analog handbrake output
-- [ ] Physical connection to RJ12 connectors
-- [ ] Test with actual Fanatec wheel base
-- [ ] Verify inputs appear in Fanatec settings
-- **Deliverable:** Handbrake and shifter recognized by wheel base
-
-### Week 4: Integration, Testing & Optimization
-- [ ] Full system testing with game
-- [ ] Latency measurement
-- [ ] Extended play testing (1+ hour)
-- [ ] Final code cleanup and documentation
-- [ ] Enclosure assembly (if desired)
-- **Deliverable:** Production-ready firmware and hardware setup
-
----
-
-## 11. NEXT STEPS
-
-### Immediate Actions (This Week)
-1. **Identify USB Peripherals**
-   - Connect handbrake via USB to PC
-   - Connect shifter via USB to PC
-   - Run the enumeration debug sketch
-   - Document VID/PID and HID report structure
-   - *Do this BEFORE starting main firmware*
-
-2. **Acquire Materials**
-   - Order any missing components (RJ12 connectors, resistors)
-   - Set up Arduino IDE with USB Host Shield library
-   - Prepare breadboard/prototyping area
-
-3. **Create Debug Sketch**
-   - Start with `/examples/HID/HIDBoot/HIDBoot.ino` from library
-   - Modify to print raw HID reports from connected devices
-   - Understand report format before writing drivers
-
-### Success Criteria for This Phase
-- ✓ USB devices enumerate and print VID/PID
-- ✓ HID reports readable in serial monitor
-- ✓ Handbrake analog value tracking visually correct
-- ✓ Shifter button presses visible in report data
-
----
-
-## 12. REFERENCE DOCUMENTATION
+## 10. REFERENCE DOCUMENTATION
 
 ### USB Host Shield Library
 - **Repository:** https://github.com/felis/USB_Host_Shield_2.0
@@ -854,10 +539,13 @@ supply enough current for Arduino + Shield + Fanatec outputs.
 - **Documentation:** https://felis.github.io/USB_Host_Shield_2.0/
 
 ### Fanatec Pinout Documentation
-- **Shifter Specification:** Pins 1,3,4,5,6 (RJ12, sequential mode)
-- **Handbrake Specification:** Pins 1,2,5,6 (RJ12, analog 0-5V)
-- **Auto-calibration:** Pull handbrake to max on startup
-- **Source:** https://github.com/FendtXerion3800/Fanatec-Pinout/wiki
+- **Shifter Specification:** Pins 1,3,4,5,6 (RJ12); pin 3 mode select
+  VERIFIED (Section 3); H-Pattern pins 4/5 analog encoding VERIFIED
+  (`docs/analysis/FanaConnect_Verified_Findings.md` Section 3.5)
+- **Handbrake Specification:** Pins 1,5,6 active (RJ12); analog range
+  VERIFIED ~1.4V-4.15V, not the external wiki's generic 0-5V (Section 2)
+- **Auto-calibration:** Pull handbrake to max on startup (VERIFIED, Section 2.3-2.4)
+- **External reference used for cross-checking:** https://github.com/FendtXerion3800/Fanatec-Pinout/wiki
 
 ### Arduino & ATmega328 References
 - **Arduino Nano Datasheet:** https://www.arduino.cc/en/uploads/Main/ArduinoNanoManual23.pdf
@@ -867,21 +555,5 @@ supply enough current for Arduino + Shield + Fanatec outputs.
 
 ---
 
-## 13. CONCLUSION
-
-This project is **technically feasible** with on-hand components and has clear development phases. The main challenge is device-specific HID parsing, which requires reverse-engineering your specific USB peripherals. Once that's understood, implementation is straightforward.
-
-**Critical Success Factors:**
-1. Correctly identify USB HID report structure (non-negotiable first step)
-2. Precise GPIO timing for shifter pulses
-3. Clean analog signal path for handbrake
-4. Thorough testing before console deployment
-
-**Estimated Total Time:** 3-4 weeks from hardware bringup to production-ready system
-
-**Risk Level:** LOW (simple I/O conversion, no exotic protocols)
-
----
-
-*Document prepared: June 2026*  
-*Revision: 1.0 (Initial Scope)*
+**Current status and next steps:** see `.claude/plan/PROJECT_INDEX_AND_QUICKSTART.md`
+(actively maintained) rather than a static section here.

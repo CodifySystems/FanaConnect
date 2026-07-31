@@ -67,7 +67,7 @@
 // docs/analysis/FanaConnect_Verified_Findings.md Sections 2.7 and 4.2.
 // No impedance-matching/buffer op-amp is used. Instead, the Fanatec AOUT
 // input impedance was directly measured at ~54kOhm (Verified Findings
-// Section 4.2) -- comparable to the 10k filter resistor, so the divider it
+// Section 4.2.1) -- comparable to the 10k filter resistor, so the divider it
 // forms with the base's input is compensated in firmware below rather than
 // in hardware. DUTY_MIN/DUTY_MAX target the *unloaded* filter output, not
 // the delivered voltage, so that after the ~84.4% attenuation
@@ -79,7 +79,7 @@
 #define HB_DUTY_MIN       85          // ~1.66V unloaded -> ~1.4V delivered (compensated)
 #define HB_DUTY_MAX       251         // ~4.92V unloaded -> ~4.15V delivered (compensated;
                                       //   leaves very little headroom below the 255 ceiling,
-                                      //   see Verified Findings Section 4.2 caution)
+                                      //   see Verified Findings Section 4.2.1 caution)
 
 // ============================================================================
 // SHIFTER TIMING
