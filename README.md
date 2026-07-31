@@ -23,12 +23,16 @@ The current design is based on:
 - Arduino Nano (ATmega328P)
 - USB Host Shield 2.0 Mini (MAX3421E)
 - Fanatec RJ12 connectors for shifter and handbrake ports
-- Optional 5V supply from USB or Fanatec base
+- 5V supply: USB (bench development) or the Fanatec base's own RJ12 pin 6,
+  verified at +5.23–5.24 VDC under load (per-port current budget not yet
+  measured — see `docs/analysis/`)
 
 ### Signal mapping
 
 - Fanatec shifter pins use digital GPIO outputs with active-low pulses for shift up/down
-- Fanatec handbrake uses a 0–5V analog output to represent brake position
+- Fanatec handbrake uses a PWM-generated analog output, RC-filtered, targeting the
+  genuine handbrake's verified **~1.4V–4.15V** sweep (not a generic 0–5V range —
+  see `docs/analysis/FanaConnect_Verified_Findings.md`)
 - The USB Host Shield handles USB enumeration and HID report parsing over SPI
 
 ## Documentation
@@ -38,17 +42,28 @@ The project includes detailed planning and implementation notes in the `docs/` f
 - `docs/Fanatec_USB_Adapter_Scope.md` — project scope, goals, constraints, and high-level design
 - `docs/Fanatec_USB_Adapter_Technical_Implementation.md` — deeper technical architecture, USB host integration, HID discovery, and protocol translation
 - `docs/schematics/Pinout_Quick_Reference.txt` — RJ12 pinouts, Arduino Nano pin assignments, wiring, and signal behavior
+- `docs/analysis/FanaConnect_Verified_Findings.md` — direct DMM/oscilloscope measurements against genuine Fanatec hardware (handbrake voltage range, RJ12 and 3.5mm TRS pinouts, RC filter derivation); this is the source of truth whenever it conflicts with the other documents above
 
 ## Repository Structure
 
 - `README.md` — this summary
 - `docs/` — project planning and technical documentation
 - `docs/schematics/` — pinout and wiring reference
-- `src/discovery/identifier.cpp` — placeholder source for device discovery or firmware code
+- `docs/analysis/` — verified hardware measurements against genuine Fanatec devices
+- `src/discovery/` — USB HID device discovery sketch, guide, and captured device profiles
+- `src/firmware/FanaConnect_Firmware/` — the implemented HID-to-Fanatec bridge firmware
 
 ## Current Status
 
-The repository currently contains the documentation and planning materials for the adapter design. Firmware implementation may be developed in `src/` once the HID report mappings and USB peripheral behavior are finalized.
+USB device discovery and firmware implementation are complete (see
+`src/discovery/Device_Discovery_Results.md` and
+`src/firmware/FanaConnect_Firmware/`). Handbrake signal characteristics have
+been directly measured against genuine Fanatec hardware
+(`docs/analysis/FanaConnect_Verified_Findings.md`). Remaining work is bench
+validation of the physical build (RC filter output, GPIO timing) and
+integration testing against a real wheel base — see
+`.claude/plan/PROJECT_INDEX_AND_QUICKSTART.md` for the current session
+status.
 
 ## Notes
 

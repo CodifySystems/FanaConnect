@@ -274,10 +274,14 @@ Report Structure:
 Analysis:
 - Report Length: 8 bytes
 - Brake Axis: Byte 2 (8-bit unsigned, 0-255)
-- Mapping for Fanatec: 0-255 → 0.4-5.0V PWM
-  * 0   → ~20/255 duty (0.4V)
-  * 127 → ~138/255 duty (2.7V)
-  * 255 → ~255/255 duty (5.0V)
+- Mapping for Fanatec (verified target range, delivered voltage once
+  connected to the base — see
+  docs/analysis/FanaConnect_Verified_Findings.md Section 4.2.1 for the
+  ~54kΩ input-loading compensation baked into these duty values):
+  0-255 → 1.4-4.15V delivered
+  * 0   → 85/255 duty (~1.66V unloaded → ~1.4V delivered)
+  * 127 → ~168/255 duty (~2.78V delivered)
+  * 255 → 251/255 duty (~4.92V unloaded → ~4.15V delivered)
 ```
 
 For **Shifter**, record:

@@ -5,6 +5,15 @@
 **USB Host:** felis/USB_Host_Shield_2.0  
 **Input Devices:** Standard USB HID Game Controller (Handbrake, Shifter)
 
+> **Verified hardware data available.** Handbrake voltage/impedance/current
+> figures in earlier drafts of this document were unsourced placeholders.
+> They have been corrected below against direct DMM/oscilloscope measurement
+> of genuine Fanatec hardware — see
+> `docs/analysis/FanaConnect_Verified_Findings.md`, which is the source of
+> truth for any figure that conflicts with it here. The implemented firmware
+> (`src/firmware/FanaConnect_Firmware`) also uses **D3/Timer2**, not the
+> D6/D9/OC1A pins referenced in some of the draft snippets below.
+
 ---
 
 ## 1. PROBLEM STATEMENT & TECHNICAL APPROACH
@@ -38,7 +47,7 @@ Game titles require direct peripheral connectivity for input recognition. Fanate
                     │                    │
                     │ ┌────────────────┐ │
                     │ │Handbrake Driver│─┼───→ RJ12 (Pin 5)
-                    │ │ (A0 PWM/ADC)   │ │
+                    │ │ (D3 Timer2 PWM)│ │
                     │ └────────────────┘ │
                     │                    │
                     └────────────────────┘
@@ -53,9 +62,11 @@ Game titles require direct peripheral connectivity for input recognition. Fanate
 
 | Direction | Source | Target | Mapping | Notes |
 |-----------|--------|--------|---------|-------|
-| Shifter (Up) | USB Button 1 | RJ12 Pin 5 | Button → GPIO LOW pulse (40-100ms) | Active LOW |
-| Shifter (Down) | USB Button 2 | RJ12 Pin 4 | Button → GPIO LOW pulse (40-100ms) | Active LOW |
-| Handbrake | USB X-Axis (0-Nbit) | RJ12 Pin 5 | Linear map to 0.4-5.0V | Analog signal |
+| Shifter (Up, Sequential) | USB Button 1 | RJ12 Pin 5 | Button → GPIO LOW pulse (40-100ms) | Active LOW; implemented |
+| Shifter (Down, Sequential) | USB Button 2 | RJ12 Pin 4 | Button → GPIO LOW pulse (40-100ms) | Active LOW; implemented |
+| Shifter Mode Select | — | RJ12 Pin 3 | Floating/HIGH=Sequential; LOW=H-Pattern (verified) | Static; implemented as fixed floating (Sequential-only) |
+| Shifter (H-Pattern, future) | USB gear position | RJ12 Pins 4 (X/gate) + 5 (Y/up-down) | Two independent PWM+RC analog outputs (verified voltage tables, Verified Findings 3.5.2) | **Not yet implemented** — see Section 4 "Future: H-Pattern Support" |
+| Handbrake | USB X-Axis (0-Nbit) | RJ12 Pin 5 | Linear map to **1.4-4.15V** (verified) | Analog signal, PWM+RC generated; implemented |
 
 ---
 
@@ -209,9 +220,20 @@ Log the X-axis byte values. Typical patterns:
 - **16-bit signed little-endian:** 0x0000 (released) → 0x7FFF (engaged), or inverted
 - **Arbitrary range:** 0 → 32768 (as you mentioned)
 
-**Calibration note:** The Fanatec wheelbase auto-calibrates when you pull the handbrake to maximum on startup. The firmware learns the 0V and 5V endpoints. Your mapping must ensure:
-- Minimum voltage: 0.4V at rest (prevents recalibration loops)
-- Maximum voltage: 5.0V at full engagement
+**Calibration note (verified):** The Fanatec wheelbase auto-calibrates when
+you pull the handbrake to maximum on startup. Direct measurement against a
+genuine handbrake showed:
+- Rest voltage (calibration low reference): **~1.4V**
+- Full-pull voltage (calibration high reference): **~4.15V**
+- The response is linear across full travel once calibrated (either auto or
+  manual calibration in the driver)
+- Priority order for the adapter's output: repeatability and monotonicity
+  matter more than hitting these exact figures — see
+  `docs/analysis/FanaConnect_Verified_Findings.md` Section 4.1
+
+The earlier "0.4V at rest / 5.0V at full engagement" figures in this
+document were unsourced and have been replaced with the measured values
+above.
 
 ---
 
@@ -279,328 +301,108 @@ IDLE (ready for next shift)
 
 ### Handbrake Port Electrical Contract
 
-**RJ12 Pinout:**
+**RJ12 Pinout (verified — only pins 1, 5, 6 are active on the genuine unit tested):**
 ```
 Pin 1: GND     (Ground reference)
-Pin 2: GND     (Optional, required for some models; tie to Pin 1)
+Pin 2: GND     (Not used on the genuine unit tested; harmless to wire for
+                compatibility with other variants, e.g. Clubsport USB adapter)
 Pin 3: NC      (Not connected)
 Pin 4: NC      (Not connected)
-Pin 5: AOUT    (Analog output, 0V-5V, impedance ~1-10kΩ source expected)
-Pin 6: +5V     (Supply for sensor/circuit, optional)
+Pin 5: AOUT    (Analog output, verified ~1.4V-4.15V active range, 0V-5V absolute max;
+                input impedance VERIFIED ≈54kΩ — see below)
+Pin 6: +5V     (Supply, VERIFIED +5.23 to +5.24 VDC under load)
 ```
 
-**Analog signal specification:**
-- **Range:** 0.4V (fully released) → 5.0V (fully engaged)
+**Analog signal specification (verified):**
+- **Range:** ~1.4V (rest / calibration low reference) → ~4.15V (full pull / calibration high reference)
 - **Resolution:** ~8-bit effective (255 discrete levels)
-- **Source impedance:** ≤1kΩ (Fanatec ADC expects low-impedance source)
-- **Settling time:** <100µs per spec, but aim for <50µs
-- **Calibration:** Automatic on startup; wheelbase prompts to pull brake fully
+- **Input impedance:** **VERIFIED ≈54kΩ** (Verified Findings Section 4.2.1) — the
+  earlier "≤1kΩ source impedance expected" figure was unsourced and wrong in
+  the other direction; 54kΩ is comparable to (not far above) the adapter's
+  own 10kΩ filter resistor, so it forms a real ~84.4% voltage divider rather
+  than being negligible. No hardware impedance-matching/buffer is used;
+  instead the firmware's PWM duty targets are pre-compensated for this
+  attenuation (`HB_DUTY_MIN`=85, `HB_DUTY_MAX`=251 — see below and Verified
+  Findings Section 4.2.1). An MCP6002-based unity-gain buffer is a documented
+  future option if the compensated duty range's headroom proves too tight.
+- **Response linearity:** Confirmed linear across full travel (both raw
+  sensor sweep and post-calibration driver display)
+- **Calibration:** Automatic on startup (first full pull); can also be
+  manually calibrated in the driver, which persists across power cycles
 
-**Handbrake transfer function:**
+**Handbrake transfer function (verified target):**
 
 ```
-USB Raw Value (0 → N)  →  [Mapping Function]  →  0.4V → 5.0V  →  RJ12 Pin 5
+USB Raw Value (0 → N)  →  [Mapping Function]  →  1.4V → 4.15V  →  RJ12 Pin 5
                                 ↓
-        mappedValue = 0.4 + (usbValue / maxValue) * 4.6
-                where maxValue = N (your measured max, typically 32768)
+        mappedValue = 1.4 + (usbValue / maxValue) * 2.75
+                where maxValue = N (measured device max; see
+                src/discovery/Device_Discovery_Results.md for the actual
+                12-bit axis range used in the implemented firmware)
 ```
 
-**PWM-to-Analog conversion (if using PWM):**
+**PWM-to-Analog conversion (implemented approach):**
 
-If using PWM instead of DAC:
-- PWM frequency: ≥15kHz (well above audio range, reduces filter requirements)
-- Duty cycle: 8% (0.4V) → 100% (5.0V) at 5V rail
-- RC filter: R=10kΩ, C=100nF (corner freq ~160Hz, attenuates PWM ripple to <50mV)
+The implemented firmware uses PWM + RC filtering, not a DAC:
+- PWM frequency: **62.5kHz** — Timer2, Fast PWM 8-bit mode, no prescaling
+  (`F_CPU / 256 = 16,000,000 / 256`), well above the ≥15kHz floor this
+  section originally called for
+- Duty cycle: `HB_DUTY_MIN` (85/255, ~1.66V unloaded) → `HB_DUTY_MAX`
+  (251/255, ~4.92V unloaded) at the Nano's ~5V rail — these are **pre-compensated**
+  for the ~84.4% attenuation the ~54kΩ Fanatec input imposes on the 10kΩ
+  filter (Verified Findings Section 4.2.1), so the base actually **receives**
+  the verified ~1.4V-4.15V target despite the loading. `HB_DUTY_MAX`=251
+  leaves very little headroom below the 255 ceiling — see the caution in
+  that section (see `src/firmware/FanaConnect_Firmware`)
+- RC filter: **R=10kΩ, C=100nF** (2A104K), corner freq ≈159Hz — derived from
+  the ripple target and cross-validated against the genuine handbrake's own
+  measured noise floor (~8.6mVpp AC-coupled; oscilloscope capture at
+  `docs/analysis/handbrake-signal.png`). Predicted output ripple ≈8.1mVpp.
+  See `docs/analysis/FanaConnect_Verified_Findings.md` Sections 2.7 and 4.2.
 
-**Measurement circuit (recommended):**
+**Output circuit (as implemented):**
 ```
                     ┌─────────────────────────────────┐
                     │      Arduino Nano               │
                     │                                 │
-         Pin A0 ────┤A0 (ADC0)     (output driver)  │
-                    │                A1 ┌─[1kΩ]─┐   │
-                    │                    │         │  │
-                    │                    GND       └──┼──→ RJ12 Pin 5
-                    │                                 │  (via resistor)
-                    │  PWM output:                    │
-                    │  Timer1: OC1A/OC1B (D9, D10)   │
-                    │  Timer0: OC0A/OC0B (D5, D6)    │
-                    │  Timer2: OC2A/OC2B (D3, D11)   │
-                    │                                 │
+                    │  D3 (Timer2/OC2B) ──[10kΩ]──┬───┼──→ RJ12 Pin 5 (AOUT)
+                    │                             │   │
+                    │                          [100nF]│
+                    │                             │   │
+                    │                            GND  │
                     └─────────────────────────────────┘
 
-Option A: Use OC1A (D9) for PWM (16-bit Timer1, preferred)
-          PWM freq = 16MHz / 256 / (prescaler) = ~61kHz with prescaler=1
-          
-Option B: Direct ADC simulation via potentiometer circuit
-          R-string divider + op-amp buffer
+D9-D13 are occupied by the USB Host Shield SPI/INT lines, and D5/D6 (Timer0)
+share the millis() timer, so D3/Timer2 is the pin actually used. A0 has no
+timer and cannot generate PWM — it does not appear anywhere in this circuit,
+unlike some earlier drafts of this document. Timer2 is configured for
+Fast PWM 8-bit, no prescale: `f_PWM = F_CPU / 256 = 16,000,000 / 256 = 62,500 Hz`.
 ```
 
 ---
 
 ## 5. FIRMWARE ARCHITECTURE
 
-### Core Data Structures
+Firmware is implemented. This section previously contained illustrative
+pre-hardware pseudocode (generic struct/state-machine sketches with
+placeholder VID/PIDs and a few details that turned out wrong, e.g. a 20/255
+"~0.4V at startup" duty value). All of that is superseded by the real
+implementation:
 
-```cpp
-// Device state
-struct DeviceState {
-  struct {
-    uint8_t connected;
-    uint8_t button1;      // 0 = released, 1 = pressed
-    uint8_t button2;      // 0 = released, 1 = pressed
-    uint32_t lastShift;   // millis() timestamp
-  } shifter;
-  
-  struct {
-    uint8_t connected;
-    uint16_t rawValue;    // 0 → N (from USB)
-    uint16_t maxValue;    // Calibration constant
-    uint32_t lastUpdate;
-  } handbrake;
-} device;
-
-// GPIO state (shifter buttons)
-struct ShifterGPIO {
-  uint8_t upPin;
-  uint8_t downPin;
-  uint8_t state;        // 0=idle, 1=shifting_up, 2=shifting_down
-  uint32_t pulseStart;
-  uint8_t debounceDelay;  // ms
-} shifter_gpio;
-
-// Handbrake output
-struct HandbrakeOutput {
-  uint8_t pwmPin;
-  uint8_t lastDuty;      // 0-255 (pwm_value)
-  uint32_t lastUpdate;
-} handbrake_output;
-```
-
-### Control Flow - Main Loop
-
-```cpp
-void setup() {
-  Serial.begin(115200);
-  
-  // USB Host Shield
-  if (Usb.Init() == -1) {
-    Serial.println("FATAL: USB initialization failed");
-    while(1) delay(1000);
-  }
-  
-  // GPIO configuration
-  pinMode(shifter_gpio.upPin, INPUT);
-  pinMode(shifter_gpio.downPin, INPUT);
-  
-  // PWM for handbrake
-  pinMode(handbrake_output.pwmPin, OUTPUT);
-  analogWrite(handbrake_output.pwmPin, 20);  // ~0.4V at startup
-  
-  device.handbrake.maxValue = 32768;  // Adjust based on your device
-  
-  Serial.println("Initialization complete");
-}
-
-void loop() {
-  // Service USB host controller
-  Usb.Task();
-  
-  // Update shifter state machine
-  updateShifterStateMachine();
-  
-  // Update handbrake analog output
-  updateHandbrakeOutput();
-  
-  // Watchdog/diagnostics (optional)
-  checkConnectionHealth();
-  
-  delay(10);  // 100Hz main loop frequency
-}
-```
-
-### Shifter Driver Implementation
-
-```cpp
-void updateShifterStateMachine(void) {
-  uint32_t now = millis();
-  
-  switch (shifter_gpio.state) {
-    case SHIFTER_IDLE:
-      if (device.shifter.connected) {
-        // Check for shift commands from USB
-        if (device.shifter.button1 && (now - device.shifter.lastShift > 150)) {
-          // Shift up requested
-          shifter_gpio.state = SHIFTER_SHIFTING_UP;
-          shifter_gpio.pulseStart = now;
-          
-          // Drive pin LOW
-          digitalWrite(shifter_gpio.upPin, LOW);
-          pinMode(shifter_gpio.upPin, OUTPUT);
-          
-          device.shifter.lastShift = now;
-          Serial.println("SHIFT: UP");
-        }
-        else if (device.shifter.button2 && (now - device.shifter.lastShift > 150)) {
-          // Shift down requested
-          shifter_gpio.state = SHIFTER_SHIFTING_DOWN;
-          shifter_gpio.pulseStart = now;
-          
-          digitalWrite(shifter_gpio.downPin, LOW);
-          pinMode(shifter_gpio.downPin, OUTPUT);
-          
-          device.shifter.lastShift = now;
-          Serial.println("SHIFT: DOWN");
-        }
-      }
-      break;
-      
-    case SHIFTER_SHIFTING_UP:
-      if (now - shifter_gpio.pulseStart >= 50) {  // 50ms pulse
-        // Release pin (INPUT lets it float HIGH)
-        pinMode(shifter_gpio.upPin, INPUT);
-        shifter_gpio.state = SHIFTER_DEBOUNCING_UP;
-      }
-      break;
-      
-    case SHIFTER_SHIFTING_DOWN:
-      if (now - shifter_gpio.pulseStart >= 50) {
-        pinMode(shifter_gpio.downPin, INPUT);
-        shifter_gpio.state = SHIFTER_DEBOUNCING_DOWN;
-      }
-      break;
-      
-    case SHIFTER_DEBOUNCING_UP:
-    case SHIFTER_DEBOUNCING_DOWN:
-      if (now - shifter_gpio.pulseStart >= 150) {  // 100ms total debounce
-        shifter_gpio.state = SHIFTER_IDLE;
-      }
-      break;
-  }
-}
-```
-
-### Handbrake Driver Implementation
-
-```cpp
-void updateHandbrakeOutput(void) {
-  uint32_t now = millis();
-  
-  // Only update if value changed or 50ms elapsed
-  if (device.handbrake.connected && 
-      (now - device.handbrake.lastUpdate >= 50)) {
-    
-    // Map USB value (0 → maxValue) to PWM duty (20 → 255)
-    // 20 = ~0.4V at 5V rail, 255 = 5.0V
-    uint16_t pwmValue = map(device.handbrake.rawValue, 
-                           0, device.handbrake.maxValue,
-                           20, 255);
-    
-    // Clamp to safe range
-    pwmValue = constrain(pwmValue, 20, 255);
-    
-    // Only write if value changed (reduce bus congestion)
-    if (pwmValue != handbrake_output.lastDuty) {
-      analogWrite(handbrake_output.pwmPin, pwmValue);
-      handbrake_output.lastDuty = pwmValue;
-      
-      // Optional: Serial debug
-      // Serial.print("Brake: ");
-      // Serial.println(pwmValue);
-    }
-    
-    device.handbrake.lastUpdate = now;
-  }
-  
-  // Detect disconnection
-  if (now - device.handbrake.lastUpdate > 500) {
-    if (device.handbrake.connected) {
-      device.handbrake.connected = 0;
-      analogWrite(handbrake_output.pwmPin, 20);  // Safe state: minimum voltage
-      Serial.println("Handbrake disconnected");
-    }
-  }
-}
-```
-
-### HID Report Parser
-
-```cpp
-class GameControllerParser : public HIDReportParser {
-public:
-  virtual void Parse(HID* hid, bool isReport, uint8_t len, uint8_t* buf) {
-    // Identify device by VID/PID
-    uint16_t vid = hid->VID;
-    uint16_t pid = hid->PID;
-    
-    // Handle multiple device types
-    if (isHandbrakeDevice(vid, pid)) {
-      parseHandbrake(buf, len);
-    }
-    else if (isShifterDevice(vid, pid)) {
-      parseShifter(buf, len);
-    }
-  }
-  
-private:
-  bool isHandbrakeDevice(uint16_t vid, uint16_t pid) {
-    // Define your handbrake VID/PID here
-    return (vid == 0x???? && pid == 0x????);
-  }
-  
-  bool isShifterDevice(uint16_t vid, uint16_t pid) {
-    // Define your shifter VID/PID here
-    return (vid == 0x???? && pid == 0x????);
-  }
-  
-  void parseHandbrake(uint8_t* buf, uint8_t len) {
-    // Assuming standard HID game controller layout
-    // Byte 1-2: X-Axis (little-endian 16-bit)
-    if (len >= 2) {
-      uint16_t rawValue = (buf[2] << 8) | buf[1];  // Adjust indices per your device
-      device.handbrake.rawValue = rawValue;
-      device.handbrake.connected = 1;
-      device.handbrake.lastUpdate = millis();
-    }
-  }
-  
-  void parseShifter(uint8_t* buf, uint8_t len) {
-    // Assuming standard HID game controller layout
-    // Button byte typically at buf[5] or buf[6]
-    if (len >= 6) {
-      uint8_t buttonByte = buf[5];  // Adjust per your device
-      
-      device.shifter.button1 = (buttonByte >> 0) & 1;  // Button 0
-      device.shifter.button2 = (buttonByte >> 1) & 1;  // Button 1
-      
-      device.shifter.connected = 1;
-      
-      // Debug output
-      Serial.print("Shifter: ");
-      Serial.print("B1="); Serial.print(device.shifter.button1);
-      Serial.print(" B2="); Serial.println(device.shifter.button2);
-    }
-  }
-} gameControllerParser;
-```
-
-### Instantiation and Attachment
-
-```cpp
-GameControllerParser gcParser;
-
-void setup() {
-  // ... USB initialization ...
-  
-  HID.SetReportParser(0, &gcParser);
-}
-```
+- **Firmware:** `src/firmware/FanaConnect_Firmware/FanaConnect_Firmware.ino`
+  — HID device routing by VID/PID, non-blocking shifter pulse state machine,
+  handbrake PWM+RC output with duty targets compensated for the measured
+  ~54kΩ Fanatec input impedance (see Verified Findings Section 4.2.1)
+- **HID report parsing details:** `src/discovery/Device_Discovery_Results.md`
 
 ---
 
 ## 6. POWER DELIVERY ARCHITECTURE
 
-### Option A: USB Micro Supply (Recommended for Development)
+Two supply options are documented; both are viable and the choice depends on
+build stage (see Scope.md Section 2 for the project-level framing).
+
+### Option A: USB Micro Supply (Bench Development)
 
 ```
 [5V/1A USB Adapter] ──→ Arduino Micro USB
@@ -612,13 +414,18 @@ void setup() {
 Total draw: ~160mA typical, comfortable within USB 500mA spec
 ```
 
-### Option B: Fanatec Base Supply (Long-term, Elegant)
+### Option B: Fanatec Base Supply (Integrated Build)
 
-The Fanatec wheel base provides regulated +5V on RJ12 Pin 6 (handbrake and shifter connectors).
+The Fanatec wheel base provides +5V on RJ12 Pin 6 (handbrake and shifter
+connectors). **Verified by direct measurement:** +5.23 to +5.24 VDC under
+load on both ports (`docs/analysis/FanaConnect_Verified_Findings.md`,
+Section 1).
 
-**Current availability per port:**
-- Handbrake port: ~200mA (verified by manufacturer)
-- Shifter 1 & 2: ~100mA each (non-simultaneous operation)
+**Current availability per port:** **Not yet measured.** The "~200mA
+handbrake / ~100mA shifter, verified by manufacturer" figures previously
+listed here were unsourced and have been removed. This is the one open item
+before Option B can be treated as validated for a final build — see Verified
+Findings Section 5.
 
 **Implementation:**
 ```cpp
@@ -636,9 +443,13 @@ This limits inrush to 50mA max and allows graceful powerup
 ```
 
 **Pros:** Single cable from Fanatec base, no external PSU, elegant integration  
-**Cons:** Supply dependent on Fanatec availability, potential brown-out if other devices draw
+**Cons:** Supply dependent on Fanatec availability, potential brown-out if other devices draw; current budget not yet confirmed
 
-**Recommendation:** Start with Option A (USB), validate 1-hour runtime, then transition to Option B if stable.
+**Recommendation:** Use Option A for bench development (flashing, serial
+debug, initial bring-up) regardless of the final target. Before committing
+to Option B for a finished build, measure current draw under full adapter
+load (Nano + USB Host Shield + connected peripherals) against the base's
+actual per-port budget.
 
 ---
 
@@ -658,18 +469,23 @@ Pin allocation (Arduino Nano ATmega328P):
    RXD  ────┤5      24 [D9]───┤──→ [USB Shield INT]
    TXD  ────┤6      23 [D8]───┤──→ 
     NC   ────┤7      22 [D7]───┤──→ 
-    NC   ────┤8      21 [D6]───┤──→ [Handbrake PWM]
+    NC   ────┤8      21 [D6]───┤──→ 
    Vref  ────┤9      20 [D5]───┤──→ 
     GND  ────┤10     19 [D4]───┤──→ 
-   +5V   ────┤11     18 [D3]───┤──→ 
+   +5V   ────┤11     18 [D3]───┤──→ [Handbrake PWM, Timer2/OC2B]
     NC   ────┤12     17 [D2]───┤──→ 
    GND   ────┤13     16 [D1]───┤──→ [Serial TX]
    +5V   ────┤14     15 [D0]───┤──→ [Serial RX]
              │                 │
-    USB  ────┤ A0             A1├──→ [Shifter SEL]
+    USB  ────┤ A0             A1├──→ [Shifter SEL: left floating/unwired for now]
     Host ────┤ A2             A3├──→ [Shifter UP]
     Shield   │ A4             A5├──→ [Shifter DOWN]
              └────────────────┘
+
+A1/SEL is reserved, not unused: driving it lets a future firmware revision
+support an H-pattern shifter alongside the sequential one (see RJ12 Connector
+Wiring below and Verified Findings Section 5 for the open pin-3 behavior
+that needs confirming first).
 
 Nano side: Stack USB Shield on top (SPI passthrough)
            Connect GPIO/PWM via pin header or solder
@@ -681,50 +497,81 @@ Nano side: Stack USB Shield on top (SPI passthrough)
 **Shifter Port (to Fanatec Base):**
 ```
 RJ12 Pin 1 (GND)   ──→ Arduino GND [via 1kΩ resistor, optional]
-RJ12 Pin 3 (SEL)   ──→ Not used (leave floating for sequential mode)
+RJ12 Pin 3 (SEL)   ──→ Currently left floating (base's pull-up = HIGH =
+                        sequential mode). Reserved for Arduino A1 wiring in
+                        a future revision to add H-pattern shifter support
+                        (drive LOW/short-to-GND-equivalent to select
+                        H-pattern) — see "Future: H-Pattern Support" below.
 RJ12 Pin 4 (DWN)   ──→ Arduino A5 [via 1kΩ resistor]
 RJ12 Pin 5 (UP)    ──→ Arduino A3 [via 1kΩ resistor]
 RJ12 Pin 6 (+5V)   ──→ [Future: tie to Arduino +5V for power source]
 ```
 
+**Future: H-Pattern Support (verified spec, not yet implemented)**
+
+RJ12 pin 3 (shifter mode select) and the H-pattern gear encoding on pins 4/5
+have now been directly measured against a genuine Fanatec-compatible
+H-pattern shifter — see `docs/analysis/FanaConnect_Verified_Findings.md`
+Section 3.5. This replaces the earlier unresolved/speculative plan with a
+concrete target. Key findings:
+
+- **Pin 3 confirmed:** HIGH/floating = Sequential (current firmware's
+  behavior), LOW (shorted to Pin 1/GND) = H-Pattern. Static mode line, does
+  not vary with gear.
+- **Pins 4 and 5 are NOT switches in H-Pattern mode** — they become two
+  independent continuous analog signals: Pin 4 = X-axis / gate select (5
+  voltage bands across Reverse / 1-2 / 3-4 / 5-6 / 7), Pin 5 = Y-axis /
+  up-down within gate (3 voltage levels: up/center/down). Full measured
+  voltage tables are in Verified Findings Section 3.5.2.
+
+**This is a materially different design from the current sequential-only
+GPIO logic, not an extension of it.** To implement H-pattern support:
+1. Drive A1 (→ RJ12 Pin 3) dynamically LOW/HIGH to switch modes, rather than
+   the current fixed floating/INPUT state — needed if the adapter is to
+   support both a sequential and an H-pattern USB shifter depending on what's
+   connected.
+2. Replace the digital drive-LOW/release-to-INPUT pattern on pins 4/5 (used
+   today for Up/Down pulses) with **two independent PWM+RC output stages**,
+   structurally the same as the handbrake's (Section 4, this document) —
+   targeting the verified gate/axis voltages from Verified Findings 3.5.2,
+   not a switch-to-GND pulse.
+3. Extend the shifter state machine to decode/hold a gear position (not just
+   momentary up/down pulses) from the USB H-pattern device's own HID report
+   — a materially different report shape than the current Sim-Lab sequential
+   shifter, requiring its own discovery pass (see
+   `src/discovery/USB_Device_Discovery_Guide.md`).
+4. Watch the Neutral/Gear-3-4 margin noted in Verified Findings 3.5.2 (only
+   ~45–56mV apart on the X axis for the genuine unit) — the adapter's own
+   generated output has no hardware reason to reproduce that tight margin
+   and should keep Neutral comfortably separated.
+5. No firmware or circuit work exists yet against this spec — see Verified
+   Findings Section 4.5 and Section 6 (Action Items 7-8) for the full plan.
+
 **Handbrake Port (to Fanatec Base):**
 ```
 RJ12 Pin 1 (GND)   ──→ Arduino GND
-RJ12 Pin 2 (GND)   ──→ Arduino GND [Clubsport USB adapter, optional]
-RJ12 Pin 5 (AOUT)  ──→ [RC Filter] ──→ Fanatec expects 1kΩ source impedance max
+RJ12 Pin 2 (GND)   ──→ Not used on the genuine unit tested; optional, harmless
+RJ12 Pin 5 (AOUT)  ──→ [RC Filter] ──→ input impedance VERIFIED ≈54kΩ;
+                        no hardware buffer used, compensated in firmware
+                        duty targets instead (Verified Findings 4.2.1)
 RJ12 Pin 6 (+5V)   ──→ [Future: tie to Arduino +5V supply rail]
 
-RC Filter (recommended):
-  Arduino PWM (D6) ──[10kΩ]──┬──→ RJ12 Pin 5
-                               │
-                             [100nF]
-                               │
-                              GND
+RC Filter (as implemented):
+  Arduino PWM (D3, Timer2/OC2B) ──[10kΩ]──┬──→ RJ12 Pin 5
+                                            │
+                                          [100nF]
+                                            │
+                                           GND
 ```
 
 ---
 
 ## 8. DEVELOPMENT & TESTING PROTOCOL
 
-### Phase 1: USB Enumeration (2-4 hours)
+USB enumeration/device discovery (formerly "Phase 1" here) is complete —
+see `src/discovery/Device_Discovery_Results.md`. Remaining bring-up phases:
 
-**Goal:** Obtain VID/PID and HID report structure for both devices
-
-1. Load enumeration sketch
-2. Connect handbrake USB only → log outputs
-3. Connect shifter USB only → log outputs
-4. Document:
-   - Exact VID/PID for each
-   - Report length
-   - Byte positions of X-axis and buttons
-   - Value ranges (min/max for axis)
-
-**Success criteria:**
-- Serial monitor shows VID/PID clearly
-- Raw HID reports printed and changing as device actuated
-- Identify which byte(s) contain relevant data
-
-### Phase 2: GPIO Driver Validation (4-6 hours)
+### Phase 1: GPIO Driver Validation (4-6 hours)
 
 **Goal:** Verify shifter GPIO logic works at Nano speed
 
@@ -747,27 +594,34 @@ delay(100);
 
 **Measurement:** Oscilloscope on pin should show LOW pulse ~50ms, then return to HIGH
 
-### Phase 3: Handbrake PWM Calibration (4-6 hours)
+### Phase 2: Handbrake PWM Calibration (4-6 hours)
 
 **Goal:** Establish correct USB value → PWM duty mapping
 
-1. Connect multimeter (DC voltage) to RJ12 Pin 5 handbrake output
+1. Connect multimeter (DC voltage) to RJ12 Pin 5 handbrake output **with the
+   base actually connected** — measuring into an open/unloaded probe will
+   read the higher, pre-compensation values, not what the base receives
+   (see the impedance-loading note in Section 4, "Analog signal
+   specification")
 2. Apply known USB input values (0%, 25%, 50%, 75%, 100%)
 3. Measure corresponding output voltage
 4. Create calibration table
 
-**Expected result:**
+**Expected result (verified target range — delivered, i.e. base connected):**
 ```
-USB 0%     → 0.4V
-USB 25%    → 1.55V  (0.4 + 4.6*0.25)
-USB 50%    → 2.7V
-USB 75%    → 3.85V
-USB 100%   → 5.0V
+USB 0%     → 1.4V   (HB_DUTY_MIN=85/255, ~1.66V unloaded, compensated for ~54kΩ input loading)
+USB 25%    → 2.09V  (1.4 + 2.75*0.25)
+USB 50%    → 2.78V
+USB 75%    → 3.46V
+USB 100%   → 4.15V  (HB_DUTY_MAX=251/255, ~4.92V unloaded, compensated)
 ```
+These figures match the genuine handbrake's own measured range — see
+`docs/analysis/FanaConnect_Verified_Findings.md` Section 2.5. Repeatability
+and monotonicity matter more than hitting these numbers exactly (Section 4.1).
 
 **Adjustment:** If mapping is non-linear, apply gain/offset correction in firmware.
 
-### Phase 4: Integration & Game Testing (8-12 hours)
+### Phase 3: Integration & Game Testing (8-12 hours)
 
 1. Connect both USB devices
 2. Run full firmware on Nano
@@ -790,89 +644,12 @@ USB 100%   → 5.0V
 
 ## 9. DIAGNOSTIC & DEBUG FEATURES
 
-### Serial Debug Output Format
-
-```cpp
-void printDebugInfo(void) {
-  uint32_t now = millis();
-  static uint32_t lastPrint = 0;
-  
-  if (now - lastPrint >= 500) {  // Every 500ms
-    Serial.print("T=");
-    Serial.print(now);
-    
-    Serial.print(" | Shifter: ");
-    Serial.print(device.shifter.connected ? "OK" : "NC");
-    Serial.print(" B1=");
-    Serial.print(device.shifter.button1);
-    Serial.print(" B2=");
-    Serial.print(device.shifter.button2);
-    
-    Serial.print(" | Brake: ");
-    Serial.print(device.handbrake.connected ? "OK" : "NC");
-    Serial.print(" Val=");
-    Serial.print(device.handbrake.rawValue);
-    Serial.print("/");
-    Serial.print(device.handbrake.maxValue);
-    Serial.print(" PWM=");
-    Serial.print(handbrake_output.lastDuty);
-    
-    Serial.print(" | Temp=");
-    Serial.print(readInternalTemp());
-    Serial.println("C");
-    
-    lastPrint = now;
-  }
-}
-```
-
-### Health Check / Watchdog
-
-```cpp
-void checkConnectionHealth(void) {
-  uint32_t now = millis();
-  static uint32_t lastHealth = 0;
-  
-  if (now - lastHealth >= 5000) {  // Every 5 seconds
-    
-    // Check for USB staleness
-    if (Usb.getUsbTaskState() != USB_STATE_RUNNING) {
-      Serial.println("ERROR: USB not running");
-    }
-    
-    // Check for device disconnections
-    if (device.shifter.connected && (now - device.shifter.lastShift > 10000)) {
-      Serial.println("WARNING: No shifter activity for 10s");
-    }
-    
-    if (device.handbrake.connected && (now - device.handbrake.lastUpdate > 500)) {
-      Serial.println("WARNING: Handbrake stale");
-    }
-    
-    lastHealth = now;
-  }
-}
-```
-
-### Internal Temperature Monitoring
-
-The ATmega328P has an internal temperature sensor. Useful for detecting thermal stress:
-
-```cpp
-int readInternalTemp(void) {
-  // Reference: https://arduino.stackexchange.com/questions/409/
-  ADMUX = (1 << REFS1) | (1 << REFS0) | (1 << MUX3);
-  delay(2);
-  ADCSRA |= (1 << ADSC);
-  while (bit_is_set(ADCSRA, ADSC));
-  
-  uint16_t raw = ADCL;
-  raw |= (ADCH << 8);
-  
-  // Conversion: (raw - 125) / 1.22 + 25 (approximate)
-  return (raw - 125) * 82 / 100 + 25;
-}
-```
+The implemented firmware uses simple `Serial.println()` diagnostics
+(connection state changes, shift events) rather than the structured
+debug-dashboard/watchdog/temperature-monitoring functions previously
+sketched in this section, none of which were ever built. See
+`src/firmware/FanaConnect_Firmware/FanaConnect_Firmware.ino` for the actual
+serial output.
 
 ---
 
@@ -896,21 +673,11 @@ int readInternalTemp(void) {
 
 ## 11. BILL OF MATERIALS
 
-| Component | Qty | Mfr | Cost | Notes |
-|-----------|-----|-----|------|-------|
-| Arduino Nano ATmega328P | 1 | Various | $6-10 | Requires FTDI serial chip |
-| USB Host Shield 2.0 Mini | 1 | sparkfun/felis | $20-25 | Max3421E + SPI headers |
-| RJ12 Female Connector (6P6C) | 2 | various | $1-2 | Telephone jack compatible |
-| RJ12 Stranded Cable (6-wire) | 3m | various | $2-3 | For jumpers |
-| Resistor 1kΩ 1/4W | 6 | any | $0.10 | GPIO current limiting |
-| Resistor 10kΩ 1/4W | 1 | any | $0.05 | RC filter |
-| Capacitor 100nF (0.1µF) | 1 | any | $0.10 | RC filter high-freq |
-| Capacitor 1000µF 6.3V | 1 | any | $0.20 | Power supply decoupling |
-| USB Micro-B Cable | 1 | any | $2-3 | For Arduino power |
-| USB 5V/1A Power Adapter | 1 | any | $5-8 | Option A supply |
-| Perfboard 5x7cm | 1 | any | $1-2 | Component mounting |
-| Hookup Wire 22AWG | 10m | any | $2-3 | Soldering |
-| **Total** | | | **$40-60** | Excludes USB devices |
+See `docs/schematics/Pinout_Quick_Reference.txt` for the canonical bill of
+materials — kept in one place alongside the wiring diagrams instead of as a
+separate copy that drifts out of sync (an earlier version of this table
+listed a 1000µF decoupling cap and 6x 1kΩ resistors that were never part of
+the actual design — only 2 are wired, to A3/A5).
 
 ---
 
@@ -921,8 +688,13 @@ int readInternalTemp(void) {
   - `/examples/HID/HIDBoot` - Advanced HID enumeration
 
 - **Fanatec Pinouts:** https://github.com/FendtXerion3800/Fanatec-Pinout/wiki
-  - Shifter spec: RJ12 Pin 1,3,4,5,6; active LOW; sequential default
-  - Handbrake spec: RJ12 Pin 1,2,5,6; analog 0-5V; auto-calibrating
+  (external reference, cross-checked against genuine hardware — see
+  `docs/analysis/FanaConnect_Verified_Findings.md`)
+  - Shifter spec: RJ12 Pin 1,3,4,5,6; active LOW sequential; pin 3 mode
+    select VERIFIED correct (HIGH=Sequential, LOW=H-Pattern)
+  - Handbrake spec: RJ12 Pins 1,5,6 active (pin 2 unused on genuine unit);
+    analog range VERIFIED ~1.4V-4.15V, not this wiki's generic 0-5V;
+    auto-calibrating (confirmed)
 
 - **ATmega328P Datasheet:** Microchip DS40001974
   - GPIO characteristics (source/sink current)
@@ -946,11 +718,24 @@ int readInternalTemp(void) {
 
 ### Issue 2: Handbrake Calibration Keeps Resetting
 **Symptom:** Fanatec repeatedly prompts to calibrate handbrake  
-**Root cause:** Minimum voltage dips below 0.4V  
-**Workaround:**
-- Ensure PWM duty cycle at rest is ≥20/255 (~0.39V)
-- Increase minimum value in code: `constrain(pwmValue, 25, 255)`
-- Add bias resistor: connect 10kΩ from +5V to RJ12 Pin 5 (increases minimum voltage)
+**Root cause (unverified against real hardware):** the earlier "0.4V minimum
+required at rest" rule this workaround was written for was never confirmed —
+see `docs/analysis/FanaConnect_Verified_Findings.md` Section 5. The verified
+rest reference is **~1.4V delivered**, not 0.4V; the firmware's
+`HB_DUTY_MIN` (85/255, unloaded ~1.66V, compensated for the measured ~54kΩ
+Fanatec input loading) targets that.  
+**If this is still observed on real hardware:**
+- Confirm rest duty is at `HB_DUTY_MIN` (85/255) and that it's actually
+  *delivering* ~1.4V once connected to the base (not just ~1.66V into an
+  open probe) — if the delivered voltage is off, the ~54kΩ impedance
+  measurement or the compensation math may need revisiting, see Verified
+  Findings Section 4.2.1
+- Note that auto-calibration can produce an apparent dead-zone near 0% that
+  is a calibration artifact, not a hardware fault (Verified Findings 2.3-2.4)
+  — manually calibrating 0%/100% in the driver resolves it and persists
+- Do not "fix" this by biasing the rest voltage lower/higher without first
+  confirming against real hardware; the 1.4V figure is itself only a target
+  (repeatability matters more, Verified Findings 4.1)
 
 ### Issue 3: Shifter Pulses Detected as Double-Shifts
 **Symptom:** Each shift command registers as two shifts  
@@ -981,6 +766,6 @@ int readInternalTemp(void) {
 
 ---
 
-**Document Version:** 2.0 (Expert Level)  
-**Last Updated:** June 2026  
-**Scope:** Complete technical implementation for experienced embedded systems engineer
+**Document Version:** 3.0 — revised against direct hardware measurement  
+**Last Updated:** 2026-07-31  
+**Scope:** Technical implementation detail, cross-referenced with `docs/analysis/FanaConnect_Verified_Findings.md`

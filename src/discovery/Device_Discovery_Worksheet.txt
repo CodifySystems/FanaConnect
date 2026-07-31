@@ -77,8 +77,10 @@ STEP 4: FINAL HANDBRAKE SPECIFICATION
 │   Min (Released): ____  (0x ____)                                    │
 │   Max (Engaged):  ____  (0x ____)                                    │
 │                                                                         │
-│ Mapping Formula (for Fanatec 0.4-5.0V):                              │
-│   fanatecValue = 20 + (usbValue - minValue) / (maxValue - minValue) × 235
+│ Mapping Formula (for Fanatec verified ~1.4-4.15V DELIVERED, duty is  │
+│ pre-compensated for ~54kOhm input loading -- see                     │
+│ docs/analysis/FanaConnect_Verified_Findings.md Section 4.2.1):       │
+│   fanatecValue = 85 + (usbValue - minValue) / (maxValue - minValue) × 166
 │                                                                         │
 │ Notes:                                                                  │
 │ ________________________________________________________________      │
