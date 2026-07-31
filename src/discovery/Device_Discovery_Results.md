@@ -53,14 +53,21 @@ needed for the handbrake mapping; revisit with an isolated slow pull if required
 None observed on the handbrake during capture — no byte other than `[1]/[2]/[3]`
 changed (the sketch flags a change on *any* byte).
 
-### Firmware mapping (0–5V Fanatec AOUT)
+### Firmware mapping (verified ~1.4V–4.15V Fanatec AOUT, delivered)
 ```cpp
 // brake: 12-bit LE axis in report bytes [1:2], range 0..4095
 uint16_t brake = report[1] | (uint16_t(report[2]) << 8);
-// Fanatec analog out expects ~0.4V rest .. 5.0V full (worksheet formula):
-//   fanatecValue = 20 + (brake - 0) / (4095 - 0) * 235
-uint8_t fanatecValue = 20 + (uint32_t(brake) * 235) / 4095;  // ~20..255
+// Fanatec analog out verified ~1.4V rest .. 4.15V full DELIVERED (see
+// docs/analysis/FanaConnect_Verified_Findings.md); duty targets the
+// filter's UNLOADED output, pre-compensated for the measured ~54kOhm
+// Fanatec input impedance against the 10kOhm filter resistor (Section
+// 4.2.1) -- 85..251 unloaded delivers ~1.4V..4.15V once connected:
+//   fanatecValue = HB_DUTY_MIN + (brake - 0) / (4095 - 0) * (HB_DUTY_MAX - HB_DUTY_MIN)
+uint8_t fanatecValue = 85 + (uint32_t(brake) * (251 - 85)) / 4095;  // ~85..251
 ```
+This matches `HB_DUTY_MIN`/`HB_DUTY_MAX` in `src/firmware/FanaConnect_Firmware`.
+The earlier "0.4V rest / 5.0V full" mapping here was an unsourced placeholder,
+and an intermediate "71..212" version didn't yet account for input loading.
 
 ---
 

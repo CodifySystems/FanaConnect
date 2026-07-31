@@ -15,6 +15,12 @@
  * path used by the enumeration sketch, so the byte offsets here match exactly
  * what that sketch printed (report ID lands at buf[0]).
  *
+ * Handbrake output target voltages (1.4V rest / 4.15V full pull) and the
+ * 10kOhm+100nF RC filter values are measured/derived against genuine Fanatec
+ * hardware -- see docs/analysis/FanaConnect_Verified_Findings.md. Priority
+ * order for that output is repeatability > monotonicity > linearity > exact
+ * voltage match, per Section 4.1 of that document.
+ *
  * Serial: 115200 baud (diagnostics).
  */
 
@@ -55,14 +61,25 @@
                                       //    INPUT; base pull-up = HIGH = sequential
 //
 // Handbrake analog output: PWM on D3 (Timer2/OC2B) through an RC low-pass
-// (R=1k, C=1uF) to the handbrake RJ12 pin 5 (AOUT). ~1k source impedance meets
-// Fanatec's <=1k AOUT expectation; an op-amp buffer could lower it further.
-// NOTE: Pinout_Quick_Reference.txt lists AOUT on A0, but A0 has no timer and
-// cannot generate PWM. D3 is the correct pin (D9-D13 are taken by the host
-// shield; D5/D6 share Timer0 with millis()). The pinout doc needs updating.
+// (R=10k, C=100nF) to the handbrake RJ12 pin 5 (AOUT). This filter was
+// derived from the 62.5kHz PWM carrier and cross-checked against the
+// genuine handbrake's own measured noise floor (~8.6mVpp) -- see
+// docs/analysis/FanaConnect_Verified_Findings.md Sections 2.7 and 4.2.
+// No impedance-matching/buffer op-amp is used. Instead, the Fanatec AOUT
+// input impedance was directly measured at ~54kOhm (Verified Findings
+// Section 4.2) -- comparable to the 10k filter resistor, so the divider it
+// forms with the base's input is compensated in firmware below rather than
+// in hardware. DUTY_MIN/DUTY_MAX target the *unloaded* filter output, not
+// the delivered voltage, so that after the ~84.4% attenuation
+// (54k/(10k+54k)) the base actually sees ~1.4V-4.15V. If a future revision
+// adds a unity-gain buffer (MCP6002 recommended -- rail-to-rail on a bare
+// 5V single supply, unlike the TL082 on hand), these constants should
+// revert to the uncompensated 71/212 values.
 #define PIN_HANDBRAKE_PWM 3
-#define HB_DUTY_MIN       20          // ~0.4V at 5V rail (fully released)
-#define HB_DUTY_MAX       255         // ~5.0V (fully engaged)
+#define HB_DUTY_MIN       85          // ~1.66V unloaded -> ~1.4V delivered (compensated)
+#define HB_DUTY_MAX       251         // ~4.92V unloaded -> ~4.15V delivered (compensated;
+                                      //   leaves very little headroom below the 255 ceiling,
+                                      //   see Verified Findings Section 4.2 caution)
 
 // ============================================================================
 // SHIFTER TIMING
@@ -158,7 +175,7 @@ void setup() {
   pinMode(PIN_HANDBRAKE_PWM, OUTPUT);
   TCCR2A = _BV(COM2B1) | _BV(WGM21) | _BV(WGM20);       // non-inverting, fast PWM
   TCCR2B = _BV(CS20);                                    // prescaler = 1
-  analogWrite(PIN_HANDBRAKE_PWM, HB_DUTY_MIN);           // rest voltage (~0.4V)
+  analogWrite(PIN_HANDBRAKE_PWM, HB_DUTY_MIN);           // rest voltage (~1.4V delivered)
   handbrake.lastDuty = HB_DUTY_MIN;
 
   shifter.state = SH_IDLE;
@@ -253,7 +270,9 @@ void updateShifter() {
   }
 }
 
-// Map the 12-bit brake axis to the Fanatec 0.4-5.0V band and drive the PWM.
+// Map the 12-bit brake axis to the verified 1.4-4.15V DELIVERED band (duty
+// targets are pre-compensated for the ~54kOhm Fanatec input loading the
+// filter, see HB_DUTY_MIN/MAX above) and drive the PWM.
 void updateHandbrake() {
   if (!handbrake.connected) {
     if (handbrake.lastDuty != HB_DUTY_MIN) {
