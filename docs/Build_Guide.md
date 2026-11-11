@@ -45,6 +45,10 @@ Check (powered from USB, nothing plugged into the module):
 
 1. Arduino IDE: install "USB Host Shield Library 2.0". Board: Arduino Nano.
    Processor: ATmega328P (Old Bootloader) for the clone used here.
+   Compile check (arduino-cli 1.6.0, `arduino:avr` 1.8.8, USB Host Shield
+   Library 2.0 1.7.0): builds for the prototype and for `BOARD_PCB_REV_B`
+   with only unused-parameter warnings. Flash 46 % of 30720 bytes, RAM 32 % of
+   2048 bytes. This is a compile check, not a hardware test.
 2. In `FanaConnect_Firmware.ino` set `VCC_MV` to the measured rail in
    millivolts. If the MCP6002 is not fitted yet, set `HB_BUFFERED` to 0.
 3. Upload and open the serial monitor at 115200 baud.

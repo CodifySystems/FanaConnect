@@ -2,7 +2,9 @@
 
 Done so far: USB discovery of both devices, firmware, measurement of the
 genuine handbrake, sequential and H-pattern shifters, the base's handbrake
-input impedance, and the finalized Rev A circuit and Rev B board spec.
+input impedance, the finalized Rev A circuit and Rev B board spec, and a clean
+compile of the firmware for the Nano (both `FANACONNECT_BOARD` values; see
+`Build_Guide.md` §3). The compile check is not a hardware test.
 
 **Nothing in the output stages has yet been tested against a wheel base.**
 Section A closes that gap and should be finished before the PCB is ordered.
@@ -11,7 +13,7 @@ Section A closes that gap and should be finished before the PCB is ordered.
 
 | # | Task | Pass condition |
 |---|---|---|
-| A1 | Reconcile this repo with the bench. The repo was last updated 2026-07-31; later bench work (VBUS trace cut, module wiring, Pro Mini plan) is only partly recorded here. | `Design.md` §3.4 and `Build_Guide.md` §1–2 match the hardware on the bench |
+| A1 | Reconcile this repo with the bench. The repo was last updated 2026-07-31; later bench work (VBUS trace cut, module wiring) is only partly recorded here. | `Design.md` §3.4 and `Build_Guide.md` §1–2 match the hardware on the bench |
 | A2 | Flash the updated firmware. The shifter logic changed: the old code repeated a shift every 150 ms while the lever was held. Not yet run on hardware. | one `SHIFT UP`/`SHIFT DOWN` per pull, however long it is held |
 | A3 | Run handbrake and shifter together through a hub on the MAX3421E. Discovery was done one device at a time. | both connect and stay connected for an hour |
 | A4 | Fit the MCP6002 buffer; measure the 5 V rail and set `VCC_MV`. | 1.40 V / 4.15 V at RJ12 pin 5, unloaded |
@@ -43,7 +45,18 @@ Section A closes that gap and should be finished before the PCB is ordered.
 5. Unpowered-adapter test: with the base on and the adapter off, the base must
    show no shifts and no handbrake fault.
 
-## D. Open questions, not blocking
+## D. Final build platform (research, not blocking)
+
+No Pro Mini is planned. The Nano is the prototype platform only. The final
+product is the custom PCB, and its component list is not yet confirmed.
+
+| # | Task | Pass condition |
+|---|---|---|
+| D1 | Research moving the final build from the ATmega328P to a Seeed Studio XIAO ESP32-S3 (or a bare ESP32-S3 module). Notes in `pcb/MCU_Research.md`. | a go/no-go written into `MCU_Research.md` |
+| D2 | If go: confirm the ESP32-S3 USB host path (ESP-IDF USB host or keep the MAX3421E over SPI), its ADC accuracy for the handbrake measurement, and the 3.3 V GPIO levels for the outputs. | each item answered from the datasheet or on a bench board |
+| D3 | If go: re-derive the MCU pin map and firmware timing in the PCB spec, and update `Design.md`. | spec §3.2 and §4 match the chosen part |
+
+## E. Open questions, not blocking
 
 - Handbrake report byte `[3]` moves with the axis; meaning unknown.
 - The genuine handbrake never reports above 98–99 %.

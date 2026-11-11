@@ -95,6 +95,8 @@ in H-pattern mode, the pedal port pinout and levels.
 
 - **ATmega328P-AU** (TQFP-32) **required**, 16 MHz crystal, VCC = `+5V_SYS`,
   brown-out at 4.3 V, Arduino Nano–compatible bootloader (Optiboot, 115200).
+  *Under review:* a move to an ESP32-S3 module is being researched; see
+  [MCU_Research.md](MCU_Research.md). Until that is decided, this section stands.
 - Reset: 10 kΩ pull-up, tactile button, auto-reset from the USB-UART DTR
   through 100 nF.
 - 2×3 ISP header (shared SPI bus, see 3.3).
