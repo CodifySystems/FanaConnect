@@ -91,7 +91,7 @@ Check (base **not** connected, DMM on RJ12 pin 5):
 | Slow pull | rises smoothly, no steps back |
 | USB handbrake unplugged | returns to ≈1.40 V |
 
-Scope, AC-coupled, on pin 5: ripple near 8 mVpp.
+Scope, AC-coupled, on pin 5: ripple about 11 mVpp at full pull and 16 mVpp at rest (`Design.md` §3.2). The genuine handbrake measured 8.59 mVpp, so the adapter is expected to be noisier than the genuine unit.
 
 ## 5. Build the shifter output stage
 

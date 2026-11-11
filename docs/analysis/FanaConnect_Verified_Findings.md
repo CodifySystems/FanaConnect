@@ -128,7 +128,7 @@ During DC-coupled monitoring of the genuine handbrake's supply (CH1) and sweep (
 
 The supply line (CH1, yellow) was visually flat and clean across the capture, confirming the wheel base's own supply rail is not a contributor to sensor noise — the ripple is inherent to the sensor/signal path itself, not the power source.
 
-**Design implication:** This measured 8.6 mVpp figure is the correct real-world ripple tolerance target — not an assumed value. The project's independently-derived RC filter (Section 4.2: 10kΩ + 100nF / 2A104K, ~62.5kHz PWM) predicts approximately 8.1 mVpp of output ripple, which **closely matches the genuine handbrake's own native noise floor.** The filter design is validated against real hardware behavior — it neither over-engineers a cleaner-than-necessary signal nor under-filters relative to what the wheel base evidently already tolerates in normal operation.
+**Design implication:** This measured 8.6 mVpp figure is the genuine handbrake's real-world noise floor. The project's RC filter (Section 4.2: 10kΩ + 100nF / 2A104K, ~62.5kHz PWM) predicts about 16 mVpp at rest and 11 mVpp at full pull, roughly twice the genuine figure. Earlier text said this matched the genuine noise floor; that was an arithmetic error (corrected 2026-11-11). The filter is still inside the ≤20 mVpp target in Section 4.2, but it has not been checked against real hardware.
 
 ---
 
@@ -222,20 +222,20 @@ f_PWM = F_CPU / 256 = 16,000,000 / 256 = 62,500 Hz
 This is derived from the ATmega328P's clock and 8-bit resolution — not an arbitrary figure. The default `analogWrite()` PWM (~490Hz) is too low to filter cleanly with reasonable component values and was rejected for this reason.
 
 **Filter component derivation:**
-- Worst-case pre-filter PWM ripple (50% duty): ≈3.18V pk-pk (fundamental component)
+- Worst-case pre-filter PWM ripple (50% duty): ≈3.18V peak (fundamental of a 0–5V square wave; 6.4V pk-pk)
 - Initial ripple target: ≤20mV pk-pk (≈44dB attenuation required)
 - Required corner frequency: ≈2.2 decades below 62.5kHz → ≈300-400Hz range, with margin
 - Resistor: **10kΩ** (on-hand part)
 - Capacitor: **100nF** (on-hand part: 2A104K, EIA code confirmed as 10×10⁴ pF = 100,000pF = 100nF)
 - Resulting corner frequency: **≈159Hz**
-- Predicted output ripple at 62.5kHz: **≈8.1mV pk-pk**
+- Predicted output ripple at 62.5kHz: **≈8.1mV peak, i.e. ≈16mV pk-pk at 50% duty** (fundamental method). The sawtooth estimate ΔV = Vs·D(1−D)·T/RC gives **≈16mVpp at rest and ≈11mVpp at full pull** (corrected 2026-11-11; the earlier "8.1mV pk-pk" compared a peak value with a pk-pk one)
 - Filter time constant: τ = RC = 1ms; settles to <1% in ~5ms — confirmed negligible against real handbrake pull speed (Section 2.6)
 
-**Empirical validation (Section 2.7):** The genuine Fanatec handbrake's own signal line was measured via oscilloscope (AC-coupled) to have a native noise floor of **8.59 mVpp**. The derived filter's predicted output ripple (~8.1 mVpp) closely matches this real-world figure — confirming the filter is neither over-engineered nor under-filtered relative to what the wheel base already tolerates in normal operation with genuine hardware.
+**Empirical validation (Section 2.7):** The genuine Fanatec handbrake's own signal line was measured via oscilloscope (AC-coupled) to have a native noise floor of **8.59 mVpp**. The derived filter's predicted ripple (11–16 mVpp, §4.2) is about twice this figure. An earlier version of this section claimed a close match; that claim came from comparing a peak value with a peak-to-peak one and is withdrawn. Whether the extra ripple matters to the base is not yet known; it is a bench question (`Remaining_Tasks.md` A5, A6).
 
 **Superseded:** An earlier draft specified an additional 1kΩ "impedance matching" resistor in series after the filter, justified by an unverified claim about Fanatec's expected source impedance. That was removed pending an empirical loading test — see Section 4.2.1 below for the completed test and its result, which took the design in a different direction than either the original 1kΩ resistor or "no compensation needed."
 
-**Still requires bench validation once built:** Measure actual output ripple with the Hantek 6022BE once the PWM+RC output stage is constructed, and confirm it lands near the predicted ~8.1mV pk-pk / measured 8.59mV pk-pk reference figures above.
+**Still requires bench validation once built:** Measure actual output ripple with the Hantek 6022BE once the PWM+RC output stage is constructed, and confirm it lands in the predicted 11–16 mVpp range. The genuine unit's 8.59 mVpp is a reference only.
 
 ### 4.2.1 Handbrake Input Impedance — Loading Test (Verified 2026-07-31)
 
@@ -313,7 +313,7 @@ No firmware or circuit work has been done against this section yet — it docume
 3. **Firmware:** No changes needed to shifter GPIO logic for **Sequential** mode — already correct per Section 3.
 4. **Circuit:** Implement RC filter using 10kΩ + 100nF (2A104K) per Section 4.2, paired with Timer1-based 62.5kHz PWM (Fast PWM 8-bit, no prescale) rather than default `analogWrite()`. These values are derived and empirically cross-validated against genuine hardware — see Section 2.7.
 5. **Circuit:** No impedance-matching resistor is added on the handbrake output — the loading test (Section 4.2.1) found ~54kΩ, and rather than fix this in hardware, it's compensated in firmware (Action Item 2). Revisit with an MCP6002 unity-gain buffer if the duty-251 headroom margin (Section 4.2.1) proves insufficient on real hardware.
-6. **Testing:** Once adapter output circuit is built, measure actual output ripple with the Hantek 6022BE (AC-coupled, same method as Section 2.7) and confirm it lands close to the predicted ~8.1mV pk-pk / genuine-hardware reference of 8.59mV pk-pk. Also validate calibration behavior (auto and manual) in the Fanatec driver software — not just DMM, per lessons learned in Section 2.6. **Additionally verify the compensated handbrake output actually delivers ~1.4V/~4.15V once connected to a real base** (not just into an open probe), since that's the whole point of the compensation.
+6. **Testing:** Once adapter output circuit is built, measure actual output ripple with the Hantek 6022BE (AC-coupled, same method as Section 2.7) and confirm it lands in the predicted 11–16 mVpp range (genuine-hardware reference: 8.59 mVpp). Also validate calibration behavior (auto and manual) in the Fanatec driver software — not just DMM, per lessons learned in Section 2.6. **Additionally verify the compensated handbrake output actually delivers ~1.4V/~4.15V once connected to a real base** (not just into an open probe), since that's the whole point of the compensation.
 7. **Future firmware (H-Pattern support):** if/when a USB H-pattern shifter is added to the project's scope, implement the two-axis analog output design in Section 4.5 using the verified voltage tables in Section 3.5 — this is a materially different design from the current sequential-only GPIO logic, not an extension of it.
 8. **Testing (H-Pattern):** once implemented, cross-validate against the Fanatec driver's live gear display the same way this measurement session did (Section 3.5.2), not just DMM readings in isolation.
 9. **Circuit (future, optional):** if duty-251 headroom proves too tight on real hardware, source an **MCP6002** and add a unity-gain buffer between the RC filter and RJ12 pin 5, then revert `HB_DUTY_MIN`/`HB_DUTY_MAX` to the uncompensated 71/212 values (Section 4.2.1).

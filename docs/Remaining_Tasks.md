@@ -17,7 +17,7 @@ Section A closes that gap and should be finished before the PCB is ordered.
 | A2 | Flash the updated firmware. The shifter logic changed: the old code repeated a shift every 150 ms while the lever was held. Not yet run on hardware. | one `SHIFT UP`/`SHIFT DOWN` per pull, however long it is held |
 | A3 | Run handbrake and shifter together through a hub on the MAX3421E. Discovery was done one device at a time. | both connect and stay connected for an hour |
 | A4 | Fit the MCP6002 buffer; measure the 5 V rail and set `VCC_MV`. | 1.40 V / 4.15 V at RJ12 pin 5, unloaded |
-| A5 | Scope the handbrake output ripple. Earlier bench sessions may have tried other filter and resistor values; the values in `Design.md` are the ones to build and confirm. | near the predicted 8.1 mVpp; any change written back to `Design.md` and the PCB spec |
+| A5 | Scope the handbrake output ripple. Earlier bench sessions may have tried other filter and resistor values; the values in `Design.md` are the ones to build and confirm. | within the predicted 11–16 mVpp (`Design.md` §3.2); the genuine unit measured 8.59 mVpp for reference only; any change written back to `Design.md` and the PCB spec |
 | A6 | Connect to the base; measure pin 5 while connected; calibrate in the Fanatec driver (auto and manual). | same voltages as A4; smooth 0–100 % |
 | A7 | Check RJ12 cable orientation by continuity. | adapter pin 1 = base GND on every cable used |
 | A8 | Measure the base's pull-up on shifter pins 3, 4, 5: open-circuit voltage and short-circuit current to GND. | values recorded in Verified Findings |

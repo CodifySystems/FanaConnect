@@ -124,7 +124,7 @@ and D5/D6 share Timer0 with `millis()`.
 |---|---|---|
 | PWM | Timer2 fast PWM, no prescaler: 16 MHz / 256 = 62.5 kHz | Derived |
 | Filter | 10 kΩ + 100 nF, corner ≈159 Hz, τ = 1 ms | Derived |
-| Predicted ripple | ≈8.1 mVpp (genuine unit: 8.59 mVpp) | Derived / Measured |
+| Predicted ripple | ≈16 mVpp at rest, ≈11 mVpp at full pull (peak-to-peak, ΔV = Vs·D(1−D)·T/RC); ≈8 mV peak at 50 % duty. Genuine unit: 8.59 mVpp | Derived / Measured |
 | Buffer | MCP6002, rail-to-rail in/out, 1.8–6 V single supply | Datasheet |
 | Output resistor | 100 Ω — isolates cable capacitance; 0.2 % error into 54 kΩ | Derived |
 
