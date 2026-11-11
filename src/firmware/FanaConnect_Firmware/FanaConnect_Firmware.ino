@@ -5,9 +5,13 @@
  *   - Conspit H3 Hydraulic Handbrake -> analog brake output (PWM + RC filter)
  *   - Sim-Lab Push-Pull Shifter      -> sequential shift up/down GPIO pulses
  *
- * Hardware: Arduino Nano (ATmega328P) + MAX3421E USB Host module.
- * Both input devices connect simultaneously through a self-powered USB 2.0 hub
- * (see Pinout_Quick_Reference.txt "Multi-device power note").
+ * Hardware: ATmega328P (16MHz, 5V) + MAX3421E USB host. Two builds are
+ * supported, selected with FANACONNECT_BOARD below:
+ *   BOARD_PROTOTYPE  - Arduino Nano + "UHS mini" MAX3421E module (Rev A,
+ *                      docs/Build_Guide.md)
+ *   BOARD_PCB_REV_B  - integrated custom PCB (docs/pcb/FanaConnect_PCB_Spec.md)
+ * Both input devices connect at the same time through a USB hub (external
+ * self-powered hub on the prototype, onboard hub on the PCB).
  *
  * The VID/PID, report layouts, and value ranges below come from the device
  * discovery capture documented in src/discovery/Device_Discovery_Results.md.
@@ -15,11 +19,12 @@
  * path used by the enumeration sketch, so the byte offsets here match exactly
  * what that sketch printed (report ID lands at buf[0]).
  *
- * Handbrake output target voltages (1.4V rest / 4.15V full pull) and the
- * 10kOhm+100nF RC filter values are measured/derived against genuine Fanatec
- * hardware -- see docs/analysis/FanaConnect_Verified_Findings.md. Priority
- * order for that output is repeatability > monotonicity > linearity > exact
- * voltage match, per Section 4.1 of that document.
+ * Handbrake output target voltages (1.4V rest / 4.15V full pull), the
+ * 10kOhm+100nF RC filter and the ~54kOhm base input impedance are
+ * measured/derived against genuine Fanatec hardware -- see
+ * docs/analysis/FanaConnect_Verified_Findings.md. Priority order for that
+ * output is repeatability > monotonicity > linearity > exact voltage match
+ * (Section 4.1 of that document). Circuit: docs/Design.md.
  *
  * Serial: 115200 baud (diagnostics).
  */
@@ -49,43 +54,82 @@
 #define SH_DOWN_MASK      0x02        // bit 1 = shift down
 
 // ============================================================================
-// OUTPUT PIN ASSIGNMENT  (see Pinout_Quick_Reference.txt)
+// BOARD SELECTION
+// ============================================================================
+#define BOARD_PROTOTYPE   0           // Nano + UHS mini module (Rev A)
+#define BOARD_PCB_REV_B   1           // integrated custom PCB (Rev B)
+#ifndef FANACONNECT_BOARD
+#define FANACONNECT_BOARD BOARD_PROTOTYPE
+#endif
+
+// ============================================================================
+// OUTPUT PIN ASSIGNMENT  (see docs/Design.md)
 // ============================================================================
 //
-// Shifter pins idle as INPUT so the wheel base's internal pull-ups hold them
-// HIGH (inactive); a shift drives the pin LOW briefly then releases it back to
-// INPUT. We never drive a Fanatec input HIGH.
-#define PIN_SHIFT_UP      A3          // -> shifter RJ12 pin 5 (UP)
-#define PIN_SHIFT_DOWN    A5          // -> shifter RJ12 pin 4 (DOWN)
-#define PIN_SHIFT_SEL     A1          // -> shifter RJ12 pin 3 (SEL): left as
-                                      //    INPUT; base pull-up = HIGH = sequential
+// The base sees each shift line as a switch to GND with its own pull-up. We
+// only ever pull a line LOW or let it go -- a Fanatec input is never driven
+// HIGH.
+//   Prototype: the GPIO itself does this (INPUT = released, OUTPUT LOW =
+//              pressed) through a series resistor.
+//   PCB Rev B: each line has an N-MOSFET to GND; the GPIO drives the gate
+//              (HIGH = pressed), and gate pull-downs keep the lines released
+//              while the MCU is in reset or unpowered.
+#if FANACONNECT_BOARD == BOARD_PCB_REV_B
+  #define PIN_SHIFT_UP    A3          // gate, FET -> shifter RJ12 pin 5 (UP)
+  #define PIN_SHIFT_DOWN  A2          // gate, FET -> shifter RJ12 pin 4 (DOWN)
+                                      //   (A4/A5 are the I2C bus on this board)
+  #define PIN_HPAT_EN     A1          // HIGH = H-pattern (SEL low, pins 4/5 to
+                                      //   DAC). Held LOW: sequential only.
+  #define SHIFT_ACTIVE_HIGH_FET 1
+  #define HB_BUFFERED     1           // op-amp buffer after the RC filter
+#else
+  #define PIN_SHIFT_UP    A3          // -> shifter RJ12 pin 5 (UP)
+  #define PIN_SHIFT_DOWN  A5          // -> shifter RJ12 pin 4 (DOWN)
+  #define PIN_SHIFT_SEL   A1          // -> shifter RJ12 pin 3 (SEL), unwired;
+                                      //    INPUT, base pull-up = HIGH = sequential
+  #define SHIFT_ACTIVE_HIGH_FET 0
+  #ifndef HB_BUFFERED
+  #define HB_BUFFERED     1           // 1 = MCP6002 buffer fitted (final Rev A
+                                      //     circuit); 0 = bare RC filter
+  #endif
+#endif
+
+// Handbrake analog output: PWM on D3 (Timer2/OC2B, 62.5kHz) through an RC
+// low-pass (R=10k, C=100nF) to the handbrake RJ12 pin 5. The base's input was
+// measured at ~54kOhm (Verified Findings 4.2.1), which loads a bare 10k filter
+// to ~84.4%. With the unity-gain buffer fitted that loading disappears; without
+// it the duty is scaled up to compensate.
 //
-// Handbrake analog output: PWM on D3 (Timer2/OC2B) through an RC low-pass
-// (R=10k, C=100nF) to the handbrake RJ12 pin 5 (AOUT). This filter was
-// derived from the 62.5kHz PWM carrier and cross-checked against the
-// genuine handbrake's own measured noise floor (~8.6mVpp) -- see
-// docs/analysis/FanaConnect_Verified_Findings.md Sections 2.7 and 4.2.
-// No impedance-matching/buffer op-amp is used. Instead, the Fanatec AOUT
-// input impedance was directly measured at ~54kOhm (Verified Findings
-// Section 4.2.1) -- comparable to the 10k filter resistor, so the divider it
-// forms with the base's input is compensated in firmware below rather than
-// in hardware. DUTY_MIN/DUTY_MAX target the *unloaded* filter output, not
-// the delivered voltage, so that after the ~84.4% attenuation
-// (54k/(10k+54k)) the base actually sees ~1.4V-4.15V. If a future revision
-// adds a unity-gain buffer (MCP6002 recommended -- rail-to-rail on a bare
-// 5V single supply, unlike the TL082 on hand), these constants should
-// revert to the uncompensated 71/212 values.
+// The PWM high level IS the 5V rail, so the output is ratiometric to it.
+// Measure your rail under load and set VCC_MV, otherwise every voltage below is
+// off by the same ratio. (A Nano on USB power typically sits near 4.6-4.7V
+// because of its series diode; unbuffered, that rail cannot reach 4.15V.)
 #define PIN_HANDBRAKE_PWM 3
-#define HB_DUTY_MIN       85          // ~1.66V unloaded -> ~1.4V delivered (compensated)
-#define HB_DUTY_MAX       251         // ~4.92V unloaded -> ~4.15V delivered (compensated;
-                                      //   leaves very little headroom below the 255 ceiling,
-                                      //   see Verified Findings Section 4.2.1 caution)
+#ifndef VCC_MV
+#define VCC_MV            5000UL      // measured 5V rail, millivolts
+#endif
+#define HB_REST_MV        1400UL      // delivered at rest      (verified target)
+#define HB_FULL_MV        4150UL      // delivered at full pull (verified target)
+#define HB_R_FILTER       10000UL     // RC filter series resistor, ohms
+#define HB_Z_IN           54000UL     // measured Fanatec input impedance, ohms
+
+#if HB_BUFFERED
+  #define HB_FILTER_MV(mv) (mv)
+#else
+  #define HB_FILTER_MV(mv) ((mv) * (HB_R_FILTER + HB_Z_IN) / HB_Z_IN)
+#endif
+#define HB_DUTY_RAW(mv)   ((HB_FILTER_MV(mv) * 255UL + VCC_MV / 2) / VCC_MV)
+#define HB_DUTY(mv)       (HB_DUTY_RAW(mv) > 255UL ? 255 : (uint8_t)HB_DUTY_RAW(mv))
+
+// At VCC_MV = 5000: buffered 71 / 212, unbuffered 85 / 251.
+const uint8_t HB_DUTY_MIN = HB_DUTY(HB_REST_MV);
+const uint8_t HB_DUTY_MAX = HB_DUTY(HB_FULL_MV);
 
 // ============================================================================
 // SHIFTER TIMING
 // ============================================================================
-#define SHIFT_PULSE_MS    50          // 40-100ms detectable; 50ms recommended
-#define SHIFT_DEBOUNCE_MS 100         // min gap before the next shift
+#define SHIFT_PULSE_MS    50          // minimum time a shift line is held LOW
+#define SHIFT_GAP_MS      100         // minimum released time between shifts
 
 // ============================================================================
 // SHARED STATE  (written in USB task context, read in loop; single-threaded)
@@ -93,11 +137,12 @@
 
 struct {
   volatile bool     connected;
-  volatile bool     up;              // shift-up requested (button held)
-  volatile bool     down;            // shift-down requested (button held)
-  uint32_t          lastShift;
+  volatile bool     up;              // shift-up button currently held
+  volatile bool     down;            // shift-down button currently held
+  volatile bool     upLatch;         // a new shift-up press not yet output
+  volatile bool     downLatch;       // a new shift-down press not yet output
   uint8_t           state;           // see SH_* state enum
-  uint32_t          pulseStart;
+  uint32_t          stamp;           // start of the current pulse / gap
 } shifter;
 
 struct {
@@ -107,7 +152,10 @@ struct {
   uint32_t          lastUpdate;
 } handbrake;
 
-enum { SH_IDLE = 0, SH_PULSING_UP, SH_PULSING_DOWN, SH_DEBOUNCE };
+enum { SH_IDLE = 0, SH_ACTIVE_UP, SH_ACTIVE_DOWN, SH_GAP };
+
+void shiftAssert(uint8_t pin);
+void shiftRelease(uint8_t pin);
 
 // ============================================================================
 // HID PLUMBING
@@ -143,8 +191,14 @@ private:
   void parseShifter(uint8_t len, uint8_t *buf) {
     if (len <= SH_BUTTON_BYTE) return;                  // need byte [0]
     uint8_t b = buf[SH_BUTTON_BYTE];
-    shifter.up   = (b & SH_UP_MASK)   != 0;
-    shifter.down = (b & SH_DOWN_MASK) != 0;
+    bool up   = (b & SH_UP_MASK)   != 0;
+    bool down = (b & SH_DOWN_MASK) != 0;
+    // One press = one shift: latch only the released->pressed edge, so a
+    // lever that is held does not repeat, and a quick tap is not lost.
+    if (up   && !shifter.up)   shifter.upLatch   = true;
+    if (down && !shifter.down) shifter.downLatch = true;
+    shifter.up   = up;
+    shifter.down = down;
   }
 };
 
@@ -163,10 +217,15 @@ void setup() {
 
   Serial.println(F("\nFanaConnect firmware - HID -> Fanatec bridge"));
 
-  // Shifter pins float HIGH (inactive) via the base's pull-ups until pulsed.
-  pinMode(PIN_SHIFT_UP, INPUT);
-  pinMode(PIN_SHIFT_DOWN, INPUT);
+  // Shift lines start released (base pull-ups hold them HIGH = inactive).
+  shiftRelease(PIN_SHIFT_UP);
+  shiftRelease(PIN_SHIFT_DOWN);
+#if FANACONNECT_BOARD == BOARD_PCB_REV_B
+  digitalWrite(PIN_HPAT_EN, LOW);     // sequential mode; H-pattern not implemented
+  pinMode(PIN_HPAT_EN, OUTPUT);
+#else
   pinMode(PIN_SHIFT_SEL, INPUT);      // HIGH = sequential mode (base pull-up)
+#endif
 
   // Handbrake PWM: reconfigure Timer2 for ~62.5kHz fast PWM so the RC filter
   // (corner ~160Hz) yields a clean DC level with minimal ripple. This touches
@@ -184,6 +243,8 @@ void setup() {
     Serial.println(F("FATAL: USB Host init failed"));
     while (1) { delay(1000); }
   }
+  Serial.print(F("Handbrake duty rest/full: "));
+  Serial.print(HB_DUTY_MIN); Serial.print('/'); Serial.println(HB_DUTY_MAX);
   Serial.println(F("USB Host ready. Waiting for devices..."));
 }
 
@@ -217,62 +278,86 @@ void updateConnectionState() {
   }
   if (sh != shifter.connected) {
     shifter.connected = sh;
-    if (!sh) { shifter.up = false; shifter.down = false; }
+    if (!sh) {                        // drop held state so a line can't stick LOW
+      shifter.up = shifter.down = false;
+      shifter.upLatch = shifter.downLatch = false;
+    }
     Serial.println(sh ? F("Shifter connected") : F("Shifter disconnected"));
   }
 }
 
-// Non-blocking sequential-shift state machine: pulse the requested pin LOW for
-// SHIFT_PULSE_MS, release to INPUT, then hold a debounce gap before the next.
+// Pull a shift line LOW ("switch closed") or let it go ("switch open").
+void shiftAssert(uint8_t pin) {
+#if SHIFT_ACTIVE_HIGH_FET
+  digitalWrite(pin, HIGH);
+  pinMode(pin, OUTPUT);
+#else
+  digitalWrite(pin, LOW);
+  pinMode(pin, OUTPUT);
+#endif
+}
+
+void shiftRelease(uint8_t pin) {
+#if SHIFT_ACTIVE_HIGH_FET
+  digitalWrite(pin, LOW);
+  pinMode(pin, OUTPUT);
+#else
+  pinMode(pin, INPUT);                // floats; base pull-up returns it HIGH
+#endif
+}
+
+// Non-blocking sequential-shift state machine. Each new press pulls its line
+// LOW and keeps it LOW for as long as the lever is held (minimum
+// SHIFT_PULSE_MS), the way the genuine shifter's switch does; then the line is
+// released for at least SHIFT_GAP_MS before the next shift can start. A press
+// that arrives during a pulse or gap stays latched and is output next.
 void updateShifter() {
   uint32_t now = millis();
 
   switch (shifter.state) {
     case SH_IDLE:
       if (!shifter.connected) break;
-      if (now - shifter.lastShift <= SHIFT_DEBOUNCE_MS) break;
-      if (shifter.up) {
-        digitalWrite(PIN_SHIFT_UP, LOW);
-        pinMode(PIN_SHIFT_UP, OUTPUT);
-        shifter.state = SH_PULSING_UP;
-        shifter.pulseStart = now;
-        shifter.lastShift = now;
+      if (shifter.upLatch) {
+        shifter.upLatch = false;
+        shiftAssert(PIN_SHIFT_UP);
+        shifter.state = SH_ACTIVE_UP;
+        shifter.stamp = now;
         Serial.println(F("SHIFT UP"));
-      } else if (shifter.down) {
-        digitalWrite(PIN_SHIFT_DOWN, LOW);
-        pinMode(PIN_SHIFT_DOWN, OUTPUT);
-        shifter.state = SH_PULSING_DOWN;
-        shifter.pulseStart = now;
-        shifter.lastShift = now;
+      } else if (shifter.downLatch) {
+        shifter.downLatch = false;
+        shiftAssert(PIN_SHIFT_DOWN);
+        shifter.state = SH_ACTIVE_DOWN;
+        shifter.stamp = now;
         Serial.println(F("SHIFT DOWN"));
       }
       break;
 
-    case SH_PULSING_UP:
-      if (now - shifter.pulseStart >= SHIFT_PULSE_MS) {
-        pinMode(PIN_SHIFT_UP, INPUT);         // release -> floats HIGH
-        shifter.state = SH_DEBOUNCE;
+    case SH_ACTIVE_UP:
+      if (now - shifter.stamp >= SHIFT_PULSE_MS && !shifter.up) {
+        shiftRelease(PIN_SHIFT_UP);
+        shifter.state = SH_GAP;
+        shifter.stamp = now;
       }
       break;
 
-    case SH_PULSING_DOWN:
-      if (now - shifter.pulseStart >= SHIFT_PULSE_MS) {
-        pinMode(PIN_SHIFT_DOWN, INPUT);
-        shifter.state = SH_DEBOUNCE;
+    case SH_ACTIVE_DOWN:
+      if (now - shifter.stamp >= SHIFT_PULSE_MS && !shifter.down) {
+        shiftRelease(PIN_SHIFT_DOWN);
+        shifter.state = SH_GAP;
+        shifter.stamp = now;
       }
       break;
 
-    case SH_DEBOUNCE:
-      if (now - shifter.pulseStart >= SHIFT_PULSE_MS + SHIFT_DEBOUNCE_MS) {
+    case SH_GAP:
+      if (now - shifter.stamp >= SHIFT_GAP_MS) {
         shifter.state = SH_IDLE;
       }
       break;
   }
 }
 
-// Map the 12-bit brake axis to the verified 1.4-4.15V DELIVERED band (duty
-// targets are pre-compensated for the ~54kOhm Fanatec input loading the
-// filter, see HB_DUTY_MIN/MAX above) and drive the PWM.
+// Map the 12-bit brake axis linearly onto HB_DUTY_MIN..HB_DUTY_MAX (the
+// verified 1.4-4.15V delivered band, see the duty derivation above).
 void updateHandbrake() {
   if (!handbrake.connected) {
     if (handbrake.lastDuty != HB_DUTY_MIN) {

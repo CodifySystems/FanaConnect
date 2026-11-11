@@ -51,8 +51,8 @@ Your handbrake and shifter are standard USB HID Game Controller devices, but the
 > - `VBUS` -> Nano **5V** pin (this is the separate net that powers the
 >   downstream USB device - handbrake/shifter - and is fine at 5V)
 >
-> Full details and a symptom -> cause table are in
-> `docs/schematics/Pinout_Quick_Reference.txt`.
+> Full details are in `docs/Design.md` (section 3.4) and the symptom -> cause
+> table is in `docs/Build_Guide.md`.
 
 **Serial monitoring tip:** `arduino-cli monitor` (and some terminal setups)
 exit or hang whenever the board resets or the USB-serial adapter drops out,
@@ -447,8 +447,8 @@ Check:
    - If init succeeds on some resets but fails on others, suspect a loose
      jumper on `VCC` or `MAX_RST` rather than a deeper fault - reseat or
      solder it.
-   - See `docs/schematics/Pinout_Quick_Reference.txt` for the full
-     power-wiring reference and symptom table.
+   - See `docs/Design.md` (section 3.4) for the power wiring and
+     `docs/Build_Guide.md` for the symptom table.
 
 ---
 

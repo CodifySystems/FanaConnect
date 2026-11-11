@@ -2,7 +2,12 @@
 
 **Status:** All data in this document was obtained through direct measurement (DMM + oscilloscope) against genuine Fanatec hardware, or through direct continuity testing. Nothing here is sourced from unverified documentation or assumption.
 
-**Supersedes:** Any handbrake specifications previously published in `Fanatec_USB_Adapter_Scope.md` — those figures (0.4V–5.0V range, specific impedance/current claims, "verified by manufacturer" current limits) were **fabricated** during earlier AI-assisted drafting and were never sourced from a real reference. They should be removed or replaced using this document.
+**Supersedes:** the handbrake figures in the project's earliest documents (0.4V–5.0V range, specific impedance/current claims, "verified by manufacturer" current limits). Those were **fabricated** during earlier AI-assisted drafting and never came from a real reference. The documents that carried them have been removed; `docs/Design.md` now holds the design.
+
+**Design status (2026-11):** the measurements below stand unchanged. Three design conclusions drawn from them have since moved on, and `docs/Design.md` is authoritative for the circuit:
+- The MCP6002 buffer described in Section 4.2.1 as a future option is now part of the design; firmware duty compensation remains only as a fallback (`HB_BUFFERED 0`).
+- Section 4.3's shifter logic was changed to one shift per lever pull (the earlier code repeated while the lever was held), and the series resistor is 220Ω.
+- Section 6's action items are superseded by `docs/Remaining_Tasks.md`. (Item 4 there says "Timer1"; the PWM is Timer2/OC2B on D3, as Section 4.2 states.)
 
 ---
 
